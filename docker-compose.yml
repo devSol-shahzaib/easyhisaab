@@ -1,0 +1,33 @@
+# Local development only: Postgres and Redis. The api and web run on the host with `pnpm dev`.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: easyhisaab
+      POSTGRES_PASSWORD: easyhisaab
+      POSTGRES_DB: easyhisaab
+    ports:
+      - '5433:5432' # 5433 on the host so it can run beside other local Postgres containers
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U easyhisaab -d easyhisaab']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+  redis-data:

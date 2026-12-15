@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+
+catalog:
+  # typescript-eslint supports TypeScript < 6.1 only; move both together.
+  typescript: ~6.0.2
+
+allowBuilds:
+  sharp: false
+  unrs-resolver: false

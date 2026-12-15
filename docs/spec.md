@@ -1,16 +1,19 @@
 # NestJS Inventory Project: Locked Spec
 
-Status: locked on 14 Dec 2026.
-Purpose: a NestJS project for the CV and portfolio, built as a reusable multi-tenant core with an inventory module on top. The same core and stack will later be used for the Dukaandar POS software.
+Status: locked on 14 Dec 2026, updated 15 Dec 2026 with the decisions at the end of this file.
+Purpose: a NestJS project for the CV and portfolio, built as a reusable multi-tenant core with an inventory module on top. The same core and stack will later be used for the Dukaandar POS software, which lives in its own repo started from a one-time copy of this one.
 
 ## Stack
 
 - Backend: NestJS 12 on the Express platform (`@nestjs/platform-express`), TypeScript
 - Database: PostgreSQL with TypeORM; migrations only, no `synchronize` outside local dev
 - Cache and queues: Redis, BullMQ (`@nestjs/bullmq`)
-- Frontend: Next.js (App Router) with a landing page and the app in one Next.js app
+- Frontend: Next.js (App Router) with Tailwind CSS and shadcn/ui; a landing page and the app in one Next.js app
+- Validation: Zod schemas in `packages/shared`, also used to generate the Swagger docs
+- Auth: `@nestjs/authentication` (JWT access token, refresh token rotation, scrypt password hashing)
+- Logging: `nestjs-pino`, structured request logs with request, tenant and user ids
 - Tests: Vitest for unit tests, supertest for e2e tests
-- API docs: Swagger (OpenAPI)
+- API docs: Swagger (OpenAPI) at `/api/docs`, on everywhere except production; it is also the main way to test the API by hand
 - Local setup: Docker Compose for Postgres and Redis
 - CI: GitHub Actions runs lint, type check and tests on every PR
 
@@ -68,12 +71,24 @@ docker-compose.yml
 
 ## Build order
 
-1. Monorepo setup, Docker Compose, CI
-2. Backend core: config, database, auth, tenants, users and roles, audit, health
-3. Backend inventory module, transactions, jobs, reports
-4. Swagger, tests, backend deployment
-5. Frontend: landing page, then auth screens, then app screens
-6. Frontend deployment, README with architecture diagram and live demo link
+1. Monorepo setup, Docker Compose, CI (done)
+2. Backend, one chunk per feature, each its own PR into `dev`:
+   1. Foundation: config with validated env, logging, Swagger, `/api/v1` prefix, error and response format, liveness check
+   2. Database: TypeORM, migrations, base entity (UUID, timestamps, soft delete), readiness check
+   3. Multi-tenancy and signup: tenant plus owner user, tenant scoping enforced
+   4. Auth: login, JWT, refresh rotation, logout
+   5. Users and roles: invites, `@Roles()`, `@CurrentUser()`, `@TenantId()`
+   6. Audit log
+   7. API plumbing: rate limiting, idempotency keys, cursor pagination
+   8. Categories and products
+   9. Suppliers
+   10. Stock movements with transaction-safe stock-out
+   11. Jobs: low-stock alerts, daily stock summary
+   12. Reports
+   13. Generated typed api-client, remaining e2e gaps
+3. Backend is complete when every chunk is tested locally (see development-rules.md)
+4. Frontend: landing page, then auth screens, then app screens
+5. Deployment of api and web, README with architecture diagram and live demo link
 
 ## Deployment (proposed)
 
@@ -82,7 +97,10 @@ docker-compose.yml
 ## Decided after lock
 
 - Project name: easyhisaab (packages are scoped `@easyhisaab/*`)
-- Git workflow: feature branch → dev → staging → main. CI runs on PRs to and pushes on dev, staging and main.
+- Git workflow: feature branch → dev → staging → main. See development-rules.md.
+- Tenancy: shared tables with a `tenant_id` column, enforced in one place. Row-level security can be added later.
+- Money: integer paisa stored as `bigint`, one currency per tenant (PKR default). Quantities: `numeric(14,3)`.
+- Response format: `{ data, meta? }` on success, `{ error: { code, message, details? } }` on failure.
 
 ## Still open
 

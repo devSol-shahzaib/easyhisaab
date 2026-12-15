@@ -14,4 +14,14 @@ export default tseslint.config(
       parserOptions: { projectService: true },
     },
   },
+  {
+    // Response bodies from supertest are untyped; asserting on them is the point of the test.
+    files: ['**/*.spec.ts', '**/*.e2e-spec.ts', 'test/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-member-access': 'off',
+      '@typescript-eslint/no-unsafe-call': 'off',
+      '@typescript-eslint/no-unsafe-argument': 'off',
+    },
+  },
 );

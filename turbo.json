@@ -9,7 +9,8 @@
     "typecheck": {},
     "test": {},
     "test:e2e": {
-      "cache": false
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL"]
     },
     "dev": {
       "cache": false,

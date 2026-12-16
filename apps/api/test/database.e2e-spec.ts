@@ -1,13 +1,15 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { createTestApp } from './app.js';
+import { Tenant } from '../src/core/tenants/tenant.entity.js';
+import { createTestApp, resetDatabase } from './app.js';
 
 describe('database (e2e)', () => {
   let app: NestExpressApplication;
 
   beforeAll(async () => {
     app = await createTestApp();
+    await resetDatabase(app);
   });
 
   afterAll(async () => {
@@ -52,5 +54,30 @@ describe('database (e2e)', () => {
       error: { database: { status: 'down' } },
     });
     await broken.close();
+  });
+
+  describe('AppEntity columns (on tenants)', () => {
+    const repo = () => app.get(DataSource).getRepository(Tenant);
+
+    it('generates a UUIDv7 id when the client sends none', async () => {
+      const t = await repo().save(repo().create({ name: 'A' }));
+      expect(t.id[14]).toBe('7');
+      expect(t.createdAt).toBeInstanceOf(Date);
+    });
+
+    it('keeps an id the client sends', async () => {
+      const id = '01900000-0000-7000-8000-000000000001';
+      await repo().save(repo().create({ id, name: 'B' }));
+      expect(await repo().findOneBy({ id })).not.toBeNull();
+    });
+
+    it('hides soft-deleted rows from normal queries', async () => {
+      const t = await repo().save(repo().create({ name: 'C' }));
+      await repo().softRemove(t);
+      expect(await repo().findOneBy({ id: t.id })).toBeNull();
+      expect(
+        await repo().findOne({ where: { id: t.id }, withDeleted: true }),
+      ).not.toBeNull();
+    });
   });
 });

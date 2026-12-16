@@ -5,6 +5,7 @@ import { type Env, validateEnv } from './core/config/env.js';
 import { DatabaseModule } from './core/database/database.module.js';
 import { HealthModule } from './core/health/health.module.js';
 import { loggerConfig } from './core/logging/logger.config.js';
+import { TenantsModule } from './core/tenants/tenants.module.js';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { loggerConfig } from './core/logging/logger.config.js';
     }),
     DatabaseModule,
     HealthModule,
+    TenantsModule,
   ],
 })
 export class AppModule {}

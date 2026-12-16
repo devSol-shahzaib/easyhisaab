@@ -21,7 +21,6 @@ The browser only talks to the Next.js origin. Next.js rewrites `/api/*` to the N
 | `apps/api`            | NestJS 12 backend                            | foundation  |
 | `apps/web`            | Next.js 16 landing page and app              | scaffold    |
 | `packages/config`     | shared tsconfig base and ESLint config       | built       |
-| `packages/shared`     | Zod schemas and types shared by api and web  | not started |
 | `packages/api-client` | typed client generated from the OpenAPI spec | not started |
 
 ## Backend layers
@@ -43,6 +42,8 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/http`     | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`                                                                  |
 | `src/core/database` | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
 | `src/core/health`   | Terminus liveness and readiness checks                                                                                                                                |
+| `src/core/tenants`  | the `tenants` table and `POST /signup`                                                                                                                                |
+| `src/core/users`    | the `users` table                                                                                                                                                     |
 | `src/migrations`    | TypeORM migrations, shared by core and modules                                                                                                                        |
 
 ## Request lifecycle
@@ -105,7 +106,34 @@ Both return Terminus' own JSON instead of `{ data }`, so platforms and monitors 
 
 ## Multi-tenancy
 
-Shared tables with a `tenant_id` column on every tenant-owned table, enforced in one place. Details land with chunk 3.
+Shared tables with a `tenant_id` column on every tenant-owned table. The shared place that enforces the filter lands with chunk 3 part 2.
+
+```mermaid
+erDiagram
+  tenants ||--o{ users : has
+  tenants {
+    uuid id PK
+    text name
+    char currency
+  }
+  users {
+    uuid id PK
+    uuid tenant_id FK
+    text email
+    text name
+    user_role role
+    text password_hash
+  }
+```
+
+- A tenant is one business. Its `currency` (ISO 4217, `PKR` by default) applies to all its money columns.
+- Each user belongs to one tenant. Emails are unique across all tenants, so login needs only email and password. The unique index skips soft-deleted users.
+- `role` is a Postgres enum: `owner`, `manager`, `staff`.
+- `password_hash` is scrypt from `@nestjs/authentication`'s `PasswordHasher` and is left out of normal selects.
+
+### Signup
+
+`POST /api/v1/signup` with `{ businessName, name, email, password }` creates the tenant and its owner in one transaction and returns both (201). The email is trimmed and lowercased. A taken email returns 409 `EMAIL_TAKEN`; the unique index decides, so two signups at once can't both get the same email.
 
 ## Auth
 

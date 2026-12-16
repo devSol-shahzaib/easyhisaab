@@ -1,5 +1,10 @@
 import { defineConfig } from 'vitest/config';
 
+// e2e tests always use the separate test database (created by docker/postgres/init.sql), never dev data.
+// CI sets DATABASE_URL to its own service container.
+process.env.DATABASE_URL ??=
+  'postgres://easyhisaab:easyhisaab@localhost:5433/easyhisaab_test';
+
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
@@ -7,5 +12,6 @@ export default defineConfig({
     env: { LOG_LEVEL: 'silent' },
     root: './',
     include: ['**/*.e2e-spec.ts'],
+    globalSetup: ['./test/global-setup.ts'],
   },
 });

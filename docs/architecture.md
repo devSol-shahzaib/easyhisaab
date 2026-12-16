@@ -34,14 +34,16 @@ apps/api/src
 
 Core never imports from `modules/`. This keeps the core easy to lift into another product. A lint rule in `apps/api/eslint.config.mjs` enforces it.
 
-| Path               | What it does                                                                                                                                                          |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`      | creates the app, switches to the pino logger, listens on `PORT`                                                                                                       |
-| `src/app.setup.ts` | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
-| `src/core/config`  | Zod env schema, validated at startup                                                                                                                                  |
-| `src/core/logging` | pino request logging and request ids                                                                                                                                  |
-| `src/core/http`    | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`                                                                  |
-| `src/core/health`  | Terminus liveness check                                                                                                                                               |
+| Path                | What it does                                                                                                                                                          |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`       | creates the app, switches to the pino logger, listens on `PORT`                                                                                                       |
+| `src/app.setup.ts`  | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
+| `src/core/config`   | Zod env schema, validated at startup                                                                                                                                  |
+| `src/core/logging`  | pino request logging and request ids                                                                                                                                  |
+| `src/core/http`     | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`                                                                  |
+| `src/core/database` | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
+| `src/core/health`   | Terminus liveness and readiness checks                                                                                                                                |
+| `src/migrations`    | TypeORM migrations, shared by core and modules                                                                                                                        |
 
 ## Request lifecycle
 
@@ -68,15 +70,38 @@ flowchart LR
 
 `apps/api/.env`, validated by `src/core/config/env.ts`:
 
-| Variable    | Default       | Notes                                                                                                |
-| ----------- | ------------- | ---------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`  | `development` | `development`, `test` or `production`. Swagger is off in production; pretty logs only in development |
-| `PORT`      | `3000`        |                                                                                                      |
-| `LOG_LEVEL` | `info`        | pino level; tests run with `silent`                                                                  |
+| Variable       | Default       | Notes                                                                                                |
+| -------------- | ------------- | ---------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`     | `development` | `development`, `test` or `production`. Swagger is off in production; pretty logs only in development |
+| `PORT`         | `3000`        |                                                                                                      |
+| `LOG_LEVEL`    | `info`        | pino level; tests run with `silent`                                                                  |
+| `DATABASE_URL` | (required)    | `postgres://` or `postgresql://` URL. e2e tests point it at `easyhisaab_test`                        |
 
 ## API docs
 
 Swagger UI at `/api/docs`, raw OpenAPI at `/api/docs-json`. The Authorize button keeps the bearer token across reloads.
+
+## Database
+
+```mermaid
+flowchart LR
+  App["Nest app (TypeOrmModule, autoLoadEntities)"] --> Opts[databaseOptions]
+  CLI["TypeORM CLI (dist/core/database/data-source.js)"] --> Opts
+  Opts --> PG[(PostgreSQL 18)]
+```
+
+- `databaseOptions()` holds the settings both the app and the migration CLI use: the URL, the snake_case naming strategy and error-only SQL logging.
+- The app finds entities through `forFeature()` registrations. The CLI finds them by globbing `dist/**/*.entity.js`, and migrations from `dist/migrations`.
+- `AppEntity` gives every table `id` (UUIDv7, `DEFAULT uuidv7()`), `created_at`, `updated_at` and `deleted_at`, all timestamps with time zone.
+
+## Health
+
+| Route                      | Checks                       | Fails with                                                |
+| -------------------------- | ---------------------------- | --------------------------------------------------------- |
+| `GET /api/v1/health/live`  | nothing, the process answers | never, if it answers                                      |
+| `GET /api/v1/health/ready` | database ping                | `503`, Terminus body with the failing check marked `down` |
+
+Both return Terminus' own JSON instead of `{ data }`, so platforms and monitors can read them.
 
 ## Multi-tenancy
 

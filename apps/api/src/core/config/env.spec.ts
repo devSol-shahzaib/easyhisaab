@@ -1,17 +1,30 @@
 import { validateEnv } from './env.js';
 
+const DATABASE_URL = 'postgres://u:p@localhost:5432/db';
+
 describe('validateEnv', () => {
   it('applies defaults and coerces PORT to a number', () => {
-    expect(validateEnv({ PORT: '4000' })).toEqual({
+    expect(validateEnv({ PORT: '4000', DATABASE_URL })).toEqual({
       NODE_ENV: 'development',
+      DATABASE_URL,
       PORT: 4000,
       LOG_LEVEL: 'info',
     });
   });
 
   it('lists every invalid variable', () => {
-    expect(() => validateEnv({ PORT: 'abc', NODE_ENV: 'staging' })).toThrow(
-      /PORT[\s\S]*NODE_ENV|NODE_ENV[\s\S]*PORT/,
+    expect(() =>
+      validateEnv({ PORT: 'abc', NODE_ENV: 'staging', DATABASE_URL }),
+    ).toThrow(/PORT[\s\S]*NODE_ENV|NODE_ENV[\s\S]*PORT/);
+  });
+
+  it('requires a postgres DATABASE_URL', () => {
+    expect(() => validateEnv({})).toThrow(/DATABASE_URL/);
+    expect(() => validateEnv({ DATABASE_URL: 'mysql://u:p@host/db' })).toThrow(
+      /DATABASE_URL/,
     );
+    expect(
+      validateEnv({ DATABASE_URL: 'postgresql://u:p@host/db' }).DATABASE_URL,
+    ).toBe('postgresql://u:p@host/db');
   });
 });

@@ -5,6 +5,7 @@ import { type Env, validateEnv } from './core/config/env.js';
 import { DatabaseModule } from './core/database/database.module.js';
 import { HealthModule } from './core/health/health.module.js';
 import { loggerConfig } from './core/logging/logger.config.js';
+import { RequestContextModule } from './core/tenancy/request-context.js';
 import { TenantsModule } from './core/tenants/tenants.module.js';
 
 @Module({
@@ -18,6 +19,7 @@ import { TenantsModule } from './core/tenants/tenants.module.js';
           LOG_LEVEL: config.get('LOG_LEVEL', { infer: true }),
         }),
     }),
+    RequestContextModule,
     DatabaseModule,
     HealthModule,
     TenantsModule,

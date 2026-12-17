@@ -19,4 +19,28 @@ export default [
       ],
     },
   },
+  {
+    // Modules reach tenant-owned tables only through TenantRepository, which adds the tenant filter.
+    files: ['src/modules/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@nestjs/typeorm',
+              message:
+                'Use TenancyModule.forFeature() and @InjectTenantRepository() instead.',
+            },
+            {
+              name: 'typeorm',
+              importNames: ['Repository', 'DataSource', 'EntityManager'],
+              message:
+                'Use TenantRepository so every query is limited to the current tenant.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];

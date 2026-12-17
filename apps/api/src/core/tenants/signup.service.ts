@@ -19,7 +19,10 @@ export class SignupService {
     try {
       return await this.dataSource.transaction(async (em) => {
         const tenant = await em.save(
-          em.create(Tenant, { name: input.businessName }),
+          em.create(Tenant, {
+            name: input.businessName,
+            currency: input.currency,
+          }),
         );
         const user = await em.save(
           em.create(User, {

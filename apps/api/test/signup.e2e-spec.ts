@@ -53,6 +53,18 @@ describe('POST /api/v1/signup (e2e)', () => {
     expect(res.body.data.user.email).toBe('owner@alitraders.pk');
   });
 
+  it('uses the currency the client picks', async () => {
+    const res = await signup({ ...valid, currency: 'USD' }).expect(201);
+    expect(res.body.data.tenant.currency).toBe('USD');
+  });
+
+  it('rejects a currency that is not an ISO 4217 code', async () => {
+    const res = await signup({ ...valid, currency: 'XYZ' }).expect(400);
+    expect(res.body.error.details).toEqual([
+      expect.objectContaining({ path: 'currency' }),
+    ]);
+  });
+
   it('rejects an invalid body with per-field details', async () => {
     const res = await signup({
       ...valid,

@@ -133,7 +133,7 @@ erDiagram
 
 ### Signup
 
-`POST /api/v1/signup` with `{ businessName, name, email, password }` creates the tenant and its owner in one transaction and returns both (201). The email is trimmed and lowercased. A taken email returns 409 `EMAIL_TAKEN`; the unique index decides, so two signups at once can't both get the same email.
+`POST /api/v1/signup` with `{ businessName, currency?, name, email, password }` creates the tenant and its owner in one transaction and returns both (201). `currency` is an ISO 4217 code from the runtime's list (`Intl.supportedValuesOf('currency')`), `PKR` when left out, and fixed from then on. The email is trimmed and lowercased. A taken email returns 409 `EMAIL_TAKEN`; the unique index decides, so two signups at once can't both get the same email.
 
 ## Auth
 

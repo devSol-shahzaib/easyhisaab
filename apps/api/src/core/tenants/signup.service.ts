@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
-import { DataSource, QueryFailedError } from 'typeorm';
+import { DataSource } from 'typeorm';
+import { isUniqueViolation } from '../database/errors.js';
 import { AppException } from '../http/app-exception.js';
 import { User } from '../users/user.entity.js';
 import type { SignupInput, SignupResult } from './signup.schema.js';
@@ -59,10 +60,4 @@ export class SignupService {
       throw e;
     }
   }
-}
-
-function isUniqueViolation(e: unknown, constraint: string) {
-  if (!(e instanceof QueryFailedError)) return false;
-  const err = e.driverError as { code?: string; constraint?: string };
-  return err.code === '23505' && err.constraint === constraint;
 }

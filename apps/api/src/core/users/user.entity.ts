@@ -1,6 +1,5 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
-import { AppEntity } from '../database/app.entity.js';
-import { Tenant } from '../tenants/tenant.entity.js';
+import { Column, Entity, Index } from 'typeorm';
+import { TenantOwnedEntity } from '../tenancy/tenant-owned.entity.js';
 
 export const roles = ['owner', 'manager', 'staff'] as const;
 export type Role = (typeof roles)[number];
@@ -12,15 +11,9 @@ export type Role = (typeof roles)[number];
   unique: true,
   where: 'deleted_at IS NULL',
 })
-export class User extends AppEntity {
-  @Index()
-  @Column('uuid')
-  tenantId: string;
-
-  @ManyToOne(() => Tenant, { onDelete: 'RESTRICT' })
-  @JoinColumn()
-  tenant?: Tenant;
-
+// Tenant-owned, but login has to find a user before the tenant is known,
+// so core reads this table with a plain repository.
+export class User extends TenantOwnedEntity {
   /** Always stored lowercased; the request schemas normalize it. */
   @Column('text')
   email: string;

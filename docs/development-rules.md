@@ -76,9 +76,10 @@ pnpm migration:revert                                   # undo the last one
 pnpm install
 cp apps/api/.env.example apps/api/.env
 docker compose up -d
+pnpm --filter @easyhisaab/api migration:run
 pnpm dev
 ```
 
-Then run `pnpm migration:run` in `apps/api`.
+`pnpm dev` starts both apps with reload on save: the api on http://localhost:3000 (Swagger at `/api/docs`) and the web app on http://localhost:3001. Nothing needs building first. To start one app, add `--filter=@easyhisaab/api` or `--filter=@easyhisaab/web`.
 
 Postgres listens on host port 5433 so it can run next to other local Postgres containers. The container has two databases: `easyhisaab` for development and `easyhisaab_test` for e2e tests, created by `docker/postgres/init.sql` when the volume is first created. If your volume predates that script, recreate it with `docker compose down -v` (this deletes local data).

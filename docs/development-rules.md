@@ -22,7 +22,7 @@ How work is planned, written, tested and shipped in this repo.
 - TypeScript is pinned to `~6.0` in the pnpm catalog because typescript-eslint does not support newer versions yet. Upgrade both together.
 - The api is ESM: relative imports end in `.js`, use `import.meta.dirname` instead of `__dirname`, mocks are `vi.fn()`.
 - Use the first-party `@nestjs/*` package when one exists (authentication, authorization, idempotency, throttler, terminus, schedule, bullmq, config). Write our own only when it does not fit.
-- Validation uses Zod schemas from `packages/shared`. The same schemas validate requests and generate the Swagger docs.
+- Each app owns its Zod schemas, so each app can be deployed on its own. In the api a schema lives next to the controller that uses it, and the same schema validates the request and generates the Swagger docs. The web app may repeat a rule (for example password length) for its forms; the api stays the real check.
 - Core code lives in `apps/api/src/core`, feature modules in `apps/api/src/modules`. Core never imports from modules; a lint rule fails the build if it does.
 - Comments explain why, not what. Keep them short and written for the next developer.
 
@@ -56,13 +56,14 @@ pnpm migration:revert                                   # undo the last one
 - Success: `{ data, meta? }`, with `meta` holding the pagination cursor. The one exception is health checks, which return Terminus' own shape for hosting platforms and monitors (`@RawResponse()`). Error: `{ error: { code, message, details? } }`, where `code` is a stable string such as `STOCK_INSUFFICIENT`. Throw `AppException(code, message, status, details?)` for errors the client should handle. Unexpected errors become `INTERNAL_ERROR` and their message never reaches the client.
 - Lists use cursor pagination. Write endpoints accept an idempotency key.
 - Request bodies, params and queries are validated with `@Body({ schema })` and friends; failures return `VALIDATION_FAILED` with per-field `details`.
-- Document success responses with `@ApiData(schema)`. The error response is added to every operation automatically.
+- Document success responses with `@ApiData(schema)`, or `@ApiData(schema, HttpStatus.CREATED)` for a 201. The error response is added to every operation automatically.
 - Every endpoint is documented in Swagger at `/api/docs` as it is built. Swagger is on in every environment except production.
 
 ## Testing
 
 - Unit tests (Vitest) for any real logic: stock math, token rotation, tenant scoping.
 - One e2e file (Vitest + supertest) per endpoint group, run against a real Postgres: Docker Compose locally, a service container in CI. Each covers the main success path, auth and role failures, and tenant isolation (tenant A cannot see tenant B's data).
+- e2e files run one at a time and each starts by emptying the tables with `resetDatabase(app)` from `test/app.ts`.
 - The backend counts as complete when every chunk passes these tests locally. Deployment comes after the frontend.
 
 ## Logging and config

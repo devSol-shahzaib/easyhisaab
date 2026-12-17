@@ -13,5 +13,7 @@ export default defineConfig({
     root: './',
     include: ['**/*.e2e-spec.ts'],
     globalSetup: ['./test/global-setup.ts'],
+    // Files share one database and each empties it first, so they must not overlap.
+    fileParallelism: false,
   },
 });

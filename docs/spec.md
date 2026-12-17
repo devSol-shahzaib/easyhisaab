@@ -9,7 +9,7 @@ Purpose: a NestJS project for the CV and portfolio, built as a reusable multi-te
 - Database: PostgreSQL with TypeORM; migrations only, no `synchronize` outside local dev
 - Cache and queues: Redis, BullMQ (`@nestjs/bullmq`)
 - Frontend: Next.js (App Router) with Tailwind CSS and shadcn/ui; a landing page and the app in one Next.js app
-- Validation: Zod schemas in `packages/shared`, also used to generate the Swagger docs
+- Validation: Zod schemas owned by each app; in the api they also generate the Swagger docs
 - Auth: `@nestjs/authentication` (JWT access token, refresh token rotation, scrypt password hashing)
 - Logging: `nestjs-pino`, structured request logs with request, tenant and user ids
 - Tests: Vitest for unit tests, supertest for e2e tests
@@ -25,7 +25,6 @@ Purpose: a NestJS project for the CV and portfolio, built as a reusable multi-te
   /web            Next.js landing page + app
 /packages
   /api-client     typed client generated from the Swagger spec (shared by web, later Electron and mobile)
-  /shared         shared types and validation schemas
   /config         shared tsconfig and eslint config
 /docs             development rules and architecture notes
 docker-compose.yml
@@ -99,6 +98,7 @@ docker-compose.yml
 - Project name: easyhisaab (packages are scoped `@easyhisaab/*`)
 - Git workflow: feature branch → dev → staging → main. See development-rules.md.
 - Tenancy: shared tables with a `tenant_id` column, enforced in one place. Row-level security can be added later.
+- Schemas: each app owns its Zod schemas and there is no `packages/shared`, so the api and web can be deployed separately. Frontends get request and response types from the generated api-client.
 - Money: integer paisa stored as `bigint`, one currency per tenant (PKR default). Quantities: `numeric(14,3)`.
 - Response format: `{ data, meta? }` on success, `{ error: { code, message, details? } }` on failure.
 

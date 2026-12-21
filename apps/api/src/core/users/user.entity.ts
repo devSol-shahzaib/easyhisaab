@@ -1,5 +1,5 @@
 import { Column, Entity, Index } from 'typeorm';
-import { TenantOwnedEntity } from '../tenancy/tenant-owned.entity.js';
+import { TenantScopedEntity } from '../tenancy/tenant-scoped.entity.js';
 
 export const roles = ['owner', 'manager', 'staff'] as const;
 export type Role = (typeof roles)[number];
@@ -11,9 +11,9 @@ export type Role = (typeof roles)[number];
   unique: true,
   where: 'deleted_at IS NULL',
 })
-// Tenant-owned, but login has to find a user before the tenant is known,
+// Tenant-scoped, but login has to find a user before the tenant is known,
 // so core reads this table with a plain repository.
-export class User extends TenantOwnedEntity {
+export class User extends TenantScopedEntity {
   /** Always stored lowercased; the request schemas normalize it. */
   @Column('text')
   email: string;

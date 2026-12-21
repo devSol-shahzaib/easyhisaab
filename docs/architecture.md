@@ -44,7 +44,7 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/health`   | Terminus liveness and readiness checks                                                                                                                                |
 | `src/core/tenants`  | the `tenants` table and `POST /signup`                                                                                                                                |
 | `src/core/users`    | the `users` table                                                                                                                                                     |
-| `src/core/tenancy`  | `RequestContext`, `TenantOwnedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                            |
+| `src/core/tenancy`  | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
 | `src/migrations`    | TypeORM migrations, shared by core and modules                                                                                                                        |
 
 ## Request lifecycle
@@ -107,7 +107,7 @@ Both return Terminus' own JSON instead of `{ data }`, so platforms and monitors 
 
 ## Multi-tenancy
 
-Shared tables with a `tenant_id` column on every tenant-owned table, filtered in one place: `TenantRepository`.
+Shared tables with a `tenant_id` column on every tenant-scoped table, filtered in one place: `TenantRepository`.
 
 ```mermaid
 flowchart LR
@@ -118,7 +118,7 @@ flowchart LR
 ```
 
 - **`RequestContext`** keeps the current tenant in `AsyncLocalStorage`. A middleware gives each request an empty context; whatever learns the tenant calls `setTenantId()`. Jobs use `RequestContext.run({ tenantId }, fn)`. Reading `RequestContext.tenantId` with none set throws, which the client sees as a 500, so a missing tenant never means "all tenants".
-- **`TenantOwnedEntity`** extends `AppEntity` with an indexed `tenant_id` and a foreign key to `tenants`.
+- **`TenantScopedEntity`** extends `AppEntity` with an indexed `tenant_id` and a foreign key to `tenants`.
 - **`TenantRepository`** wraps a TypeORM repository:
 
   | Method                     | Tenant handling                                                                                         |

@@ -3,7 +3,7 @@ import { AppEntity } from '../database/app.entity.js';
 import { Tenant } from '../tenants/tenant.entity.js';
 
 /** Base for every table that belongs to one tenant. Query these through TenantRepository. */
-export abstract class TenantOwnedEntity extends AppEntity {
+export abstract class TenantScopedEntity extends AppEntity {
   @Index()
   @Column('uuid')
   tenantId: string;

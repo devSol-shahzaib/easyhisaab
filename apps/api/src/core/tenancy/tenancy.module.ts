@@ -2,9 +2,9 @@ import { type DynamicModule, Inject, Module } from '@nestjs/common';
 import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 import { TenantRepository } from './tenant.repository.js';
-import type { TenantOwnedEntity } from './tenant-owned.entity.js';
+import type { TenantScopedEntity } from './tenant-scoped.entity.js';
 
-type EntityClass = abstract new () => TenantOwnedEntity;
+type EntityClass = abstract new () => TenantScopedEntity;
 
 const tokenFor = (entity: EntityClass) => `TenantRepository<${entity.name}>`;
 
@@ -19,7 +19,7 @@ export class TenancyModule {
     const providers = entities.map((entity) => ({
       provide: tokenFor(entity),
       inject: [getRepositoryToken(entity)],
-      useFactory: (repo: Repository<TenantOwnedEntity>) =>
+      useFactory: (repo: Repository<TenantScopedEntity>) =>
         new TenantRepository(repo),
     }));
     return {

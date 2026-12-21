@@ -11,19 +11,19 @@ import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialE
 import { isUniqueViolation } from '../database/errors.js';
 import { AppException } from '../http/app-exception.js';
 import { RequestContext } from './request-context.js';
-import type { TenantOwnedEntity } from './tenant-owned.entity.js';
+import type { TenantScopedEntity } from './tenant-scoped.entity.js';
 
 type Where<T> = FindOptionsWhere<T> | FindOptionsWhere<T>[] | undefined;
 type Patch<T> = Omit<QueryDeepPartialEntity<T>, 'id' | 'tenantId'>;
 
 /**
- * The only way feature modules reach tenant-owned tables. Every read and write
+ * The only way feature modules reach tenant-scoped tables. Every read and write
  * is limited to the tenant in RequestContext, which throws when there is none.
  *
  * There is deliberately no save(): TypeORM's save() looks a row up by id alone,
  * so a client sending another tenant's id would overwrite that row.
  */
-export class TenantRepository<T extends TenantOwnedEntity> {
+export class TenantRepository<T extends TenantScopedEntity> {
   constructor(private readonly repo: Repository<T>) {}
 
   async find(options: FindManyOptions<T> = {}) {

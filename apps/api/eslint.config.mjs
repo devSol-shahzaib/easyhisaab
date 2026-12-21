@@ -20,7 +20,7 @@ export default [
     },
   },
   {
-    // Modules reach tenant-owned tables only through TenantRepository, which adds the tenant filter.
+    // Modules reach tenant-scoped tables only through TenantRepository, which adds the tenant filter.
     files: ['src/modules/**/*.ts'],
     rules: {
       'no-restricted-imports': [

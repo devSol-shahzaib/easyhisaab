@@ -1,6 +1,6 @@
 import type { Repository } from 'typeorm';
 import { RequestContext } from './request-context.js';
-import type { TenantOwnedEntity } from './tenant-owned.entity.js';
+import type { TenantScopedEntity } from './tenant-scoped.entity.js';
 import { TenantRepository } from './tenant.repository.js';
 
 class Thing {
@@ -21,7 +21,7 @@ function setup() {
     softDelete: vi.fn().mockResolvedValue({ affected: 0 }),
   };
   const things = new TenantRepository(
-    repo as unknown as Repository<Thing & TenantOwnedEntity>,
+    repo as unknown as Repository<Thing & TenantScopedEntity>,
   );
   return { repo, things };
 }

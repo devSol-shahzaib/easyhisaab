@@ -1,7 +1,7 @@
 import { Column, Entity } from 'typeorm';
 import { AppEntity } from '../database/app.entity.js';
 
-/** A business using the app. Every tenant-owned row points at one of these. */
+/** A business using the app. Every tenant-scoped row points at one of these. */
 @Entity('tenants')
 export class Tenant extends AppEntity {
   @Column('text')

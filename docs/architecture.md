@@ -44,6 +44,7 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/health`   | Terminus liveness and readiness checks                                                                                                                                |
 | `src/core/tenants`  | the `tenants` table and `POST /signup`                                                                                                                                |
 | `src/core/users`    | the `users` table                                                                                                                                                     |
+| `src/core/tenancy`  | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
 | `src/migrations`    | TypeORM migrations, shared by core and modules                                                                                                                        |
 
 ## Request lifecycle
@@ -106,7 +107,31 @@ Both return Terminus' own JSON instead of `{ data }`, so platforms and monitors 
 
 ## Multi-tenancy
 
-Shared tables with a `tenant_id` column on every tenant-owned table. The shared place that enforces the filter lands with chunk 3 part 2.
+Shared tables with a `tenant_id` column on every tenant-scoped table, filtered in one place: `TenantRepository`.
+
+```mermaid
+flowchart LR
+  MW["middleware: empty RequestContext per request"] --> Guard["auth guard (chunk 4) or job: setTenantId()"]
+  Guard --> Service["module service"]
+  Service --> Repo["TenantRepository: adds tenant_id to every query"]
+  Repo --> PG[(PostgreSQL)]
+```
+
+- **`RequestContext`** keeps the current tenant in `AsyncLocalStorage`. A middleware gives each request an empty context; whatever learns the tenant calls `setTenantId()`. Jobs use `RequestContext.run({ tenantId }, fn)`. Reading `RequestContext.tenantId` with none set throws, which the client sees as a 500, so a missing tenant never means "all tenants".
+- **`TenantScopedEntity`** extends `AppEntity` with an indexed `tenant_id` and a foreign key to `tenants`.
+- **`TenantRepository`** wraps a TypeORM repository:
+
+  | Method                     | Tenant handling                                                                                         |
+  | -------------------------- | ------------------------------------------------------------------------------------------------------- |
+  | `find`, `findOne`, `count` | adds `tenantId` to the where (to each branch of an or-list), overriding any given one                   |
+  | `insert(data)`             | sets `tenantId` from the context; an existing id is `409 ALREADY_EXISTS`, never updated                 |
+  | `update(id, patch)`        | `WHERE id AND tenant_id AND deleted_at IS NULL`; `id` and `tenantId` are stripped; else `404 NOT_FOUND` |
+  | `softDelete(id)`           | same where; else `404 NOT_FOUND`                                                                        |
+
+  There is no `save()`: TypeORM's `save()` finds rows by id alone, so it could overwrite another tenant's row. There is no query builder yet either, since a later `.where()` would silently drop the tenant condition; it gets decided when reports need it (chunk 12).
+
+- **Modules** register entities with `TenancyModule.forFeature([Entity])` and inject `@InjectTenantRepository(Entity)`. A lint rule stops `src/modules/**` from importing `@nestjs/typeorm` or `Repository`, `DataSource` and `EntityManager` from `typeorm`.
+- **Core** reads `users` with a plain repository on purpose: signup and login run before a tenant is known.
 
 ```mermaid
 erDiagram

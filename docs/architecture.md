@@ -41,6 +41,7 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/logging`  | pino request logging and request ids                                                                                                                                  |
 | `src/core/http`     | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`                                                                  |
 | `src/core/database` | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
+| `src/core/auth`     | login, `GET /auth/me`, and `JwtAuth`, which turns an access token into the current user and tenant                                                                    |
 | `src/core/health`   | Terminus liveness and readiness checks                                                                                                                                |
 | `src/core/tenants`  | the `tenants` table and `POST /signup`                                                                                                                                |
 | `src/core/users`    | the `users` table                                                                                                                                                     |
@@ -54,7 +55,9 @@ flowchart LR
   Req[Request] --> Helmet[helmet headers]
   Helmet --> Log[pino: request id + log line]
   Log --> Route["/api/v1/... route"]
-  Route --> Pipe[Zod validation pipe]
+  Route --> Guard["auth guard: user + tenant"]
+  Guard --> Pipe[Zod validation pipe]
+  Guard -- no valid token --> Filter
   Pipe --> Handler
   Handler --> Wrap["ResponseInterceptor: { data }"]
   Pipe -- invalid --> Filter
@@ -62,11 +65,12 @@ flowchart LR
 ```
 
 1. helmet sets security headers on every response.
-2. pino assigns the request id and logs one line when the response finishes.
+2. pino assigns the request id and logs one line when the response finishes, with the user and tenant ids when someone is signed in.
 3. The route resolves under `/api/v1`. Unknown routes go straight to the filter as `NOT_FOUND`.
-4. The validation pipe checks any parameter declared with `{ schema }`.
-5. The interceptor wraps the handler's return value in `{ data }`, unless the handler is marked `@RawResponse()`.
-6. Anything thrown ends in `ExceptionsFilter`, which writes `{ error: { code, message, details? } }` and logs 5xx errors.
+4. The auth guard requires a valid access token unless the route is `@Public()`, and sets the current tenant.
+5. The validation pipe checks any parameter declared with `{ schema }`.
+6. The interceptor wraps the handler's return value in `{ data }`, unless the handler is marked `@RawResponse()`.
+7. Anything thrown ends in `ExceptionsFilter`, which writes `{ error: { code, message, details? } }` and logs 5xx errors.
 
 ## Configuration
 
@@ -77,6 +81,7 @@ flowchart LR
 | `NODE_ENV`     | `development` | `development`, `test` or `production`. Swagger is off in production; pretty logs only in development |
 | `PORT`         | `3000`        |                                                                                                      |
 | `LOG_LEVEL`    | `info`        | pino level; tests run with `silent`                                                                  |
+| `JWT_SECRET`   | (required)    | signs access tokens, at least 32 characters. Changing it signs everyone out                          |
 | `DATABASE_URL` | (required)    | `postgres://` or `postgresql://` URL. e2e tests point it at `easyhisaab_test`                        |
 
 ## API docs
@@ -111,7 +116,7 @@ Shared tables with a `tenant_id` column on every tenant-scoped table, filtered i
 
 ```mermaid
 flowchart LR
-  MW["middleware: empty RequestContext per request"] --> Guard["auth guard (chunk 4) or job: setTenantId()"]
+  MW["middleware: empty RequestContext per request"] --> Guard["JwtAuth or job: setTenantId()"]
   Guard --> Service["module service"]
   Service --> Repo["TenantRepository: adds tenant_id to every query"]
   Repo --> PG[(PostgreSQL)]
@@ -158,11 +163,29 @@ erDiagram
 
 ### Signup
 
-`POST /api/v1/signup` with `{ businessName, currency?, name, email, password }` creates the tenant and its owner in one transaction and returns both (201). `currency` is an ISO 4217 code from the runtime's list (`Intl.supportedValuesOf('currency')`), `PKR` when left out, and fixed from then on. The email is trimmed and lowercased. A taken email returns 409 `EMAIL_TAKEN`; the unique index decides, so two signups at once can't both get the same email.
+`POST /api/v1/signup` with `{ businessName, currency?, name, email, password }` creates the tenant and its owner in one transaction and returns both with an access token (201), so the owner is signed in right away. `currency` is an ISO 4217 code from the runtime's list (`Intl.supportedValuesOf('currency')`), `PKR` when left out, and fixed from then on. The email is trimmed and lowercased. A taken email returns 409 `EMAIL_TAKEN`; the unique index decides, so two signups at once can't both get the same email.
 
 ## Auth
 
-Lands with chunk 4.
+Built on `@nestjs/authentication`. Its global guard protects every route; `@Public()` opts one out (health, signup, login).
+
+```mermaid
+flowchart LR
+  Login["POST /auth/login or /signup"] -- access token --> Client
+  Client -- "Authorization: Bearer" --> Guard[AuthenticationGuard]
+  Guard --> JwtAuth["JwtAuth: load the user by id"]
+  JwtAuth --> Ctx["RequestContext.setTenantId()"]
+  Ctx --> Handler["handler: @CurrentUser()"]
+```
+
+| Route                     | Returns                            |
+| ------------------------- | ---------------------------------- |
+| `POST /api/v1/auth/login` | `{ accessToken, expiresIn, user }` |
+| `GET /api/v1/auth/me`     | `{ user, tenant }`                 |
+
+- The access token is an HS256 JWT that lasts 15 minutes and holds only the user id. `JwtAuth` loads the user on every request, so a deleted user is locked out at once and the tenant always comes from the database.
+- A wrong password and an unknown email both return 401 `INVALID_CREDENTIALS` and take the same time. A missing, invalid or expired token returns 401 `UNAUTHENTICATED`.
+- There is no refresh token yet, so a client logs in again after 15 minutes. Refresh and logout land with chunk 4 part 2.
 
 ## Stock ledger
 

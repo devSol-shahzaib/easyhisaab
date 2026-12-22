@@ -1,3 +1,4 @@
+import { Public } from '@nestjs/authentication';
 import { Body, Controller, Get, Module, Post } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -6,6 +7,7 @@ import { createTestApp } from './app.js';
 
 const echoSchema = z.object({ name: z.string().min(1), qty: z.number().int() });
 
+@Public()
 @Controller('test')
 class TestController {
   @Get('ok')

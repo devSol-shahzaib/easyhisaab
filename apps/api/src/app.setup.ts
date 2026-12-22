@@ -31,6 +31,8 @@ function setupSwagger(app: NestExpressApplication) {
       .setTitle('easyhisaab API')
       .setVersion('1')
       .addBearerAuth()
+      // Swagger UI only sends the token to operations that ask for it.
+      .addSecurityRequirements('bearer')
       .build(),
   );
 

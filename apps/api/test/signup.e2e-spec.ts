@@ -26,6 +26,8 @@ describe('POST /api/v1/signup (e2e)', () => {
   it('creates the tenant and its owner', async () => {
     const res = await signup(valid).expect(201);
     expect(res.body.data).toEqual({
+      accessToken: expect.any(String),
+      expiresIn: 900,
       tenant: { id: expect.any(String), name: 'Ali Traders', currency: 'PKR' },
       user: {
         id: expect.any(String),

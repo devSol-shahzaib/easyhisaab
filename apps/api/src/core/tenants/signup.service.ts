@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { PasswordHasher } from '@nestjs/authentication';
+import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { DataSource } from 'typeorm';
+import { tenantSchema, userSchema } from '../auth/auth.schema.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { AppException } from '../http/app-exception.js';
 import { User } from '../users/user.entity.js';
@@ -12,10 +13,20 @@ export class SignupService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly hasher: PasswordHasher,
+    private readonly tokens: TokenService,
   ) {}
 
   /** Creates the tenant and its owner together: neither exists without the other. */
   async signup(input: SignupInput): Promise<SignupResult> {
+    const { tenant, user } = await this.createTenantWithOwner(input);
+    return {
+      ...(await this.tokens.issue(user.id)),
+      tenant: tenantSchema.parse(tenant),
+      user: userSchema.parse(user),
+    };
+  }
+
+  private async createTenantWithOwner(input: SignupInput) {
     const passwordHash = await this.hasher.hash(input.password);
     try {
       return await this.dataSource.transaction(async (em) => {
@@ -34,19 +45,7 @@ export class SignupService {
             passwordHash,
           }),
         );
-        return {
-          tenant: {
-            id: tenant.id,
-            name: tenant.name,
-            currency: tenant.currency,
-          },
-          user: {
-            id: user.id,
-            email: user.email,
-            name: user.name,
-            role: user.role,
-          },
-        };
+        return { tenant, user };
       });
     } catch (e) {
       // The unique index decides, so two signups racing for one email can't both win.

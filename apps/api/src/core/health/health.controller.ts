@@ -1,3 +1,4 @@
+import { Public } from '@nestjs/authentication';
 import {
   Controller,
   Get,
@@ -16,6 +17,7 @@ import { RawResponse } from '../http/response.interceptor.js';
 // Terminus' own response shape is what hosting platforms and uptime monitors expect, so it is not wrapped in `{ data }`.
 @ApiTags('health')
 @RawResponse()
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(

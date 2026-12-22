@@ -1,4 +1,8 @@
-import { HttpStatus, NotFoundException } from '@nestjs/common';
+import {
+  HttpStatus,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { AppException } from './app-exception.js';
 import { toErrorResponse } from './exceptions.filter.js';
 import { toValidationException } from './validation.js';
@@ -29,6 +33,12 @@ describe('toErrorResponse', () => {
         status: 404,
         body: { error: { code: 'NOT_FOUND', message: 'Product not found' } },
       },
+    );
+  });
+
+  it('calls a 401 UNAUTHENTICATED', () => {
+    expect(toErrorResponse(new UnauthorizedException()).body.error.code).toBe(
+      'UNAUTHENTICATED',
     );
   });
 

@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 // CI sets DATABASE_URL to its own service container.
 process.env.DATABASE_URL ??=
   'postgres://easyhisaab:easyhisaab@localhost:5433/easyhisaab_test';
+process.env.JWT_SECRET ??= 'e2e-tests-only-secret-0123456789abcdef';
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },

@@ -45,7 +45,11 @@ export function toErrorResponse(exception: unknown): {
       exception instanceof HttpException
         ? exception.getStatus()
         : exception.status;
-    const code = (HttpStatus[status] as string | undefined) ?? 'HTTP_ERROR';
+    // HTTP calls a 401 "Unauthorized", but it means nobody is signed in.
+    const code =
+      status === 401
+        ? 'UNAUTHENTICATED'
+        : ((HttpStatus[status] as string | undefined) ?? 'HTTP_ERROR');
     return { status, body: { error: { code, message: exception.message } } };
   }
   // Anything else is a bug: never leak its message or stack to the client.

@@ -1,21 +1,17 @@
+import { Public } from '@nestjs/authentication';
 import {
   Body,
-  type CanActivate,
   Controller,
   Delete,
-  type ExecutionContext,
   Get,
-  Injectable,
   Module,
   Param,
   Patch,
   Post,
-  UseGuards,
 } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { RequestContext } from '../src/core/tenancy/request-context.js';
 import {
   InjectTenantRepository,
   TenancyModule,
@@ -25,23 +21,8 @@ import { AppException } from '../src/core/http/app-exception.js';
 import { User } from '../src/core/users/user.entity.js';
 import { createTestApp, resetDatabase } from './app.js';
 
-/** Stands in for the auth guard (chunk 4): takes the tenant from a header. Test-only. */
-@Injectable()
-class TestTenantGuard implements CanActivate {
-  canActivate(context: ExecutionContext) {
-    const tenantId = context
-      .switchToHttp()
-      .getRequest<{ headers: Record<string, string> }>().headers[
-      'x-test-tenant'
-    ];
-    if (tenantId) RequestContext.setTenantId(tenantId);
-    return true;
-  }
-}
-
 // Plays the part of a feature module: the users table reached only through TenantRepository.
 // Bodies are deliberately unvalidated so forged fields reach the repository.
-@UseGuards(TestTenantGuard)
 @Controller('test/users')
 class UsersTestController {
   constructor(
@@ -52,6 +33,13 @@ class UsersTestController {
   @Get()
   list() {
     return this.users.find({ order: { email: 'ASC' } });
+  }
+
+  // The mistake to guard against: a public route that touches tenant data.
+  @Public()
+  @Get('public')
+  listPublic() {
+    return this.users.find();
   }
 
   @Get(':id')
@@ -90,20 +78,24 @@ class UsersTestModule {}
 describe('tenant isolation (e2e)', () => {
   let app: NestExpressApplication;
   let db: DataSource;
-  let a: { tenantId: string; userId: string };
-  let b: { tenantId: string; userId: string };
+  interface Account {
+    tenantId: string;
+    userId: string;
+    token: string;
+  }
+  let a: Account;
+  let b: Account;
 
-  const as = (tenant: { tenantId: string } | null) => {
+  const as = (account: Account) => {
     const http = request(app.getHttpServer());
-    const withTenant = (req: request.Test) =>
-      tenant ? req.set('x-test-tenant', tenant.tenantId) : req;
+    const withToken = (req: request.Test) =>
+      req.set('authorization', `Bearer ${account.token}`);
     return {
-      get: (url: string) => withTenant(http.get(url)),
-      post: (url: string, body: object) =>
-        withTenant(http.post(url).send(body)),
+      get: (url: string) => withToken(http.get(url)),
+      post: (url: string, body: object) => withToken(http.post(url).send(body)),
       patch: (url: string, body: object) =>
-        withTenant(http.patch(url).send(body)),
-      delete: (url: string) => withTenant(http.delete(url)),
+        withToken(http.patch(url).send(body)),
+      delete: (url: string) => withToken(http.delete(url)),
     };
   };
 
@@ -117,7 +109,8 @@ describe('tenant isolation (e2e)', () => {
         password: 'password123',
       })
       .expect(201);
-    return { tenantId: res.body.data.tenant.id, userId: res.body.data.user.id };
+    const { tenant, user, accessToken } = res.body.data;
+    return { tenantId: tenant.id, userId: user.id, token: accessToken };
   };
 
   const userRow = async (id: string) =>
@@ -192,8 +185,12 @@ describe('tenant isolation (e2e)', () => {
     expect((await userRow(b.userId)).name).toBe('Owner');
   });
 
-  it('fails closed with 500 when no tenant is set', async () => {
-    const res = await as(null).get('/api/v1/test/users').expect(500);
+  it('needs a token', async () => {
+    await request(app.getHttpServer()).get('/api/v1/test/users').expect(401);
+  });
+
+  it('fails closed with 500 when a public route touches tenant data', async () => {
+    const res = await as(a).get('/api/v1/test/users/public').expect(500);
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
   });
 

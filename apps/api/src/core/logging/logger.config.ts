@@ -18,6 +18,8 @@ export function requestId(req: IncomingMessage, res: ServerResponse): string {
 
 export function loggerConfig(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>): Params {
   return {
+    // Puts the user and tenant ids that JwtAuth assigns on the request line too.
+    assignResponse: true,
     pinoHttp: {
       level: env.LOG_LEVEL,
       genReqId: requestId,

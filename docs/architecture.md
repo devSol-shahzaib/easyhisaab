@@ -41,7 +41,7 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/logging`  | pino request logging and request ids                                                                                                                                  |
 | `src/core/http`     | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`                                                                  |
 | `src/core/database` | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
-| `src/core/auth`     | login, `GET /auth/me`, and `JwtAuth`, which turns an access token into the current user and tenant                                                                    |
+| `src/core/auth`     | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
 | `src/core/health`   | Terminus liveness and readiness checks                                                                                                                                |
 | `src/core/tenants`  | the `tenants` table and `POST /signup`                                                                                                                                |
 | `src/core/users`    | the `users` table                                                                                                                                                     |
@@ -141,6 +141,8 @@ flowchart LR
 ```mermaid
 erDiagram
   tenants ||--o{ users : has
+  users ||--o{ refresh_token_families : "logs in"
+  refresh_token_families ||--o{ refresh_tokens : has
   tenants {
     uuid id PK
     text name
@@ -154,6 +156,21 @@ erDiagram
     user_role role
     text password_hash
   }
+  refresh_token_families {
+    uuid id PK
+    text key
+    uuid user_id FK
+    timestamptz expires_at
+    timestamptz revoked_at
+  }
+  refresh_tokens {
+    uuid id PK
+    text token_hash
+    uuid family_id FK
+    timestamptz expires_at
+    timestamptz used_at
+    jsonb claims
+  }
 ```
 
 - A tenant is one business. Its `currency` (ISO 4217, `PKR` by default) applies to all its money columns.
@@ -163,11 +180,11 @@ erDiagram
 
 ### Signup
 
-`POST /api/v1/signup` with `{ businessName, currency?, name, email, password }` creates the tenant and its owner in one transaction and returns both with an access token (201), so the owner is signed in right away. `currency` is an ISO 4217 code from the runtime's list (`Intl.supportedValuesOf('currency')`), `PKR` when left out, and fixed from then on. The email is trimmed and lowercased. A taken email returns 409 `EMAIL_TAKEN`; the unique index decides, so two signups at once can't both get the same email.
+`POST /api/v1/signup` with `{ businessName, currency?, name, email, password }` creates the tenant and its owner in one transaction and returns both with an access token and the refresh cookie (201), so the owner is signed in right away. `currency` is an ISO 4217 code from the runtime's list (`Intl.supportedValuesOf('currency')`), `PKR` when left out, and fixed from then on. The email is trimmed and lowercased. A taken email returns 409 `EMAIL_TAKEN`; the unique index decides, so two signups at once can't both get the same email.
 
 ## Auth
 
-Built on `@nestjs/authentication`. Its global guard protects every route; `@Public()` opts one out (health, signup, login).
+Built on `@nestjs/authentication`. Its global guard protects every route; `@Public()` opts one out (health, signup, login, refresh, logout).
 
 ```mermaid
 flowchart LR
@@ -178,14 +195,31 @@ flowchart LR
   Ctx --> Handler["handler: @CurrentUser()"]
 ```
 
-| Route                     | Returns                            |
-| ------------------------- | ---------------------------------- |
-| `POST /api/v1/auth/login` | `{ accessToken, expiresIn, user }` |
-| `GET /api/v1/auth/me`     | `{ user, tenant }`                 |
+| Route                       | Returns                                                      |
+| --------------------------- | ------------------------------------------------------------ |
+| `POST /api/v1/auth/login`   | `{ accessToken, expiresIn, user }` and the refresh cookie    |
+| `POST /api/v1/auth/refresh` | `{ accessToken, expiresIn }` and a new cookie                |
+| `POST /api/v1/auth/logout`  | 204, ends the login the cookie belongs to, clears the cookie |
+| `GET /api/v1/auth/me`       | `{ user, tenant }`                                           |
 
 - The access token is an HS256 JWT that lasts 15 minutes and holds only the user id. `JwtAuth` loads the user on every request, so a deleted user is locked out at once and the tenant always comes from the database.
 - A wrong password and an unknown email both return 401 `INVALID_CREDENTIALS` and take the same time. A missing, invalid or expired token returns 401 `UNAUTHENTICATED`.
-- There is no refresh token yet, so a client logs in again after 15 minutes. Refresh and logout land with chunk 4 part 2.
+
+### Refresh tokens
+
+```mermaid
+flowchart LR
+  Login["login or signup"] -- "cookie: token 1" --> R1["refresh"]
+  R1 -- "cookie: token 2" --> R2["refresh"]
+  R1 -. "token 1 used again" .-> Revoked["whole login revoked"]
+```
+
+- The refresh token lives only in the `refresh_token` cookie: httpOnly, `SameSite=Strict`, path `/api/v1/auth`, `Secure` in production. It is never in a response body.
+- Each token works once and lasts 30 days. A refresh returns a new one, up to 90 days after the login.
+- A used token that comes back means it was copied, so the whole login is revoked. Two refreshes at the same time look the same, so a client must send one at a time, across browser tabs too.
+- A missing, unknown, expired, revoked or reused token, or a deleted user, returns 401 `REFRESH_TOKEN_INVALID`.
+- Logout ends one login. An access token already issued keeps working until it expires, at most 15 minutes.
+- `refresh_token_families` has one row per login and `refresh_tokens` one per token, stored as a SHA-256 hash. `PostgresRefreshTokenStore` reads and writes them for the package's `TokenService`. Expired logins are hard-deleted whenever a token is saved.
 
 ## Stock ledger
 

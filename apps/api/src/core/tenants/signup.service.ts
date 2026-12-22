@@ -1,7 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { DataSource } from 'typeorm';
-import { tenantSchema, userSchema } from '../auth/auth.schema.js';
+import {
+  tenantSchema,
+  userSchema,
+  type WithRefreshToken,
+} from '../auth/auth.schema.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { AppException } from '../http/app-exception.js';
 import { User } from '../users/user.entity.js';
@@ -17,7 +21,7 @@ export class SignupService {
   ) {}
 
   /** Creates the tenant and its owner together: neither exists without the other. */
-  async signup(input: SignupInput): Promise<SignupResult> {
+  async signup(input: SignupInput): Promise<WithRefreshToken<SignupResult>> {
     const { tenant, user } = await this.createTenantWithOwner(input);
     return {
       ...(await this.tokens.issue(user.id)),

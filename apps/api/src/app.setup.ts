@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import type { Env } from './core/config/env.js';
 import { ExceptionsFilter } from './core/http/exceptions.filter.js';
@@ -12,6 +13,7 @@ import { validationPipe } from './core/http/validation.js';
 /** Everything that must be identical in main.ts and the e2e tests. */
 export function configureApp(app: NestExpressApplication) {
   app.use(helmet());
+  app.use(cookieParser());
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalPipes(validationPipe);

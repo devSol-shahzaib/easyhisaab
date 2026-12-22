@@ -1,4 +1,3 @@
-import { TokenService } from '@nestjs/authentication';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -106,9 +105,7 @@ describe('auth (e2e)', () => {
   });
 
   it('rejects a valid token for a user that does not exist', async () => {
-    const { accessToken } = await app
-      .get(TokenService)
-      .issue('01900000-0000-7000-8000-000000000001');
-    await me(accessToken).expect(401);
+    await db.query('delete from users where id = $1', [signedUp.user.id]);
+    await me(signedUp.accessToken).expect(401);
   });
 });

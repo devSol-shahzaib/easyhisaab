@@ -44,7 +44,7 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/auth`     | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
 | `src/core/health`   | Terminus liveness and readiness checks                                                                                                                                |
 | `src/core/tenants`  | the `tenants` table and `POST /signup`                                                                                                                                |
-| `src/core/users`    | the `users` table and `UserPolicy`, the rules for who may manage whom                                                                                                 |
+| `src/core/users`    | the `users` table, listing, changing roles and removing users, and `UserPolicy`, the rules for who may manage whom                                                    |
 | `src/core/invites`  | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
 | `src/core/tenancy`  | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
 | `src/migrations`    | TypeORM migrations, shared by core and modules                                                                                                                        |
@@ -239,13 +239,29 @@ flowchart LR
 
 Built on `@nestjs/authorization`. A policy is a class whose methods answer "may this user do this?"; `@Can(Policy, 'method')` puts the check on a route. Its guard runs after the authentication guard and refuses any route without `@Can()`, `@Can.Anyone()` or `@Public()`, so a forgotten check closes the route instead of opening it. A user who is not allowed gets 403 `FORBIDDEN`.
 
-| Action                     | Owner | Manager | Staff |
-| -------------------------- | ----- | ------- | ----- |
-| See pending invites        | yes   | yes     | no    |
-| Invite or cancel a staff   | yes   | yes     | no    |
-| Invite or cancel a manager | yes   | no      | no    |
+| Action                           | Owner | Manager | Staff |
+| -------------------------------- | ----- | ------- | ----- |
+| See pending invites              | yes   | yes     | no    |
+| Invite or cancel a staff         | yes   | yes     | no    |
+| Invite or cancel a manager       | yes   | no      | no    |
+| List users                       | yes   | yes     | no    |
+| Change a role (manager or staff) | yes   | no      | no    |
+| Remove a staff                   | yes   | yes     | no    |
+| Remove a manager                 | yes   | no      | no    |
 
-The rules are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner.
+The rules are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner, and the owner can't be changed or removed.
+
+### Users
+
+| Route                      | Returns                                                              |
+| -------------------------- | -------------------------------------------------------------------- |
+| `GET /api/v1/users`        | everyone in the business, oldest first                               |
+| `PATCH /api/v1/users/:id`  | the user with their new role. Body: `{ role }`, `manager` or `staff` |
+| `DELETE /api/v1/users/:id` | 204; the user is locked out                                          |
+
+- A new role applies from the user's next request, since `JwtAuth` loads the user each time.
+- Removing a user is a soft delete that also ends all their logins. Their email can be invited or sign up again, which creates a new account.
+- Another business's user is 404.
 
 ### Invites
 

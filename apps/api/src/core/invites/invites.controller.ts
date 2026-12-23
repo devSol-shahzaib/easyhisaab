@@ -9,13 +9,10 @@ import {
   HttpStatus,
   Param,
   Post,
-  Res,
 } from '@nestjs/common';
 import { ApiNoContentResponse, ApiTags } from '@nestjs/swagger';
-import type { Response } from 'express';
 import { z } from 'zod';
-import { loginResultSchema } from '../auth/auth.schema.js';
-import { RefreshCookie } from '../auth/refresh-cookie.js';
+import { userSchema } from '../auth/auth.schema.js';
 import { ApiData } from '../http/api-data.decorator.js';
 import type { User } from '../users/user.entity.js';
 import { UserPolicy } from '../users/user.policy.js';
@@ -34,10 +31,7 @@ import { InvitesService } from './invites.service.js';
 @Can(UserPolicy, 'manageTeam')
 @Controller('invites')
 export class InvitesController {
-  constructor(
-    private readonly invites: InvitesService,
-    private readonly cookie: RefreshCookie,
-  ) {}
+  constructor(private readonly invites: InvitesService) {}
 
   /** Invites someone to the business. Owners invite managers and staff, managers invite staff. */
   @Post()
@@ -67,16 +61,11 @@ export class InvitesController {
     await this.invites.cancel(user, id);
   }
 
-  /** Creates the invited person's account and signs them in. */
+  /** Creates the invited person's account. They log in afterwards like anyone else. */
   @Public()
   @Post('accept')
-  @ApiData(loginResultSchema, HttpStatus.CREATED)
-  async accept(
-    @Body({ schema: acceptInviteSchema }) body: AcceptInviteInput,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const { refreshToken, ...result } = await this.invites.accept(body);
-    this.cookie.set(res, refreshToken);
-    return result;
+  @ApiData(userSchema, HttpStatus.CREATED)
+  async accept(@Body({ schema: acceptInviteSchema }) body: AcceptInviteInput) {
+    return userSchema.parse(await this.invites.accept(body));
   }
 }

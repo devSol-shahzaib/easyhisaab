@@ -1,14 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import { PasswordHasher } from '@nestjs/authentication';
 import { AuthorizationService } from '@nestjs/authorization';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, IsNull, MoreThan, type Repository } from 'typeorm';
-import {
-  type LoginResult,
-  userSchema,
-  type WithRefreshToken,
-} from '../auth/auth.schema.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { AppException } from '../http/app-exception.js';
 import { InjectTenantRepository } from '../tenancy/tenancy.module.js';
@@ -34,7 +29,6 @@ export class InvitesService {
     private readonly dataSource: DataSource,
     private readonly authorization: AuthorizationService,
     private readonly hasher: PasswordHasher,
-    private readonly tokens: TokenService,
   ) {}
 
   /** Invites someone, or replaces their pending invite: the old token stops working. */
@@ -91,22 +85,8 @@ export class InvitesService {
     await this.invites.softDelete(id);
   }
 
-  /** Creates the account the invite promises and signs it in. The business, email and role come from the invite. */
-  async accept(
-    input: AcceptInviteInput,
-  ): Promise<WithRefreshToken<LoginResult>> {
-    const user = await this.createInvitedUser(input);
-    return {
-      ...(await this.tokens.issue(user.id)),
-      user: userSchema.parse(user),
-    };
-  }
-
-  private async createInvitedUser({
-    token,
-    name,
-    password,
-  }: AcceptInviteInput) {
+  /** Creates the account the invite promises. The business, email and role come from the invite. */
+  async accept({ token, name, password }: AcceptInviteInput) {
     const tokenHash = hashToken(token);
     const passwordHash = await this.hasher.hash(password);
     try {

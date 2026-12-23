@@ -254,15 +254,15 @@ flowchart LR
   Create["POST /invites"] -- "token, shown once" --> Inviter
   Inviter -- "shares it" --> Person["invited person"]
   Person -- "token, name, password" --> Accept["POST /invites/accept"]
-  Accept --> User["new user, signed in"]
+  Accept --> User["new user, can log in"]
 ```
 
-| Route                         | Returns                                                                |
-| ----------------------------- | ---------------------------------------------------------------------- |
-| `POST /api/v1/invites`        | `{ id, email, role, expiresAt, token }` (201)                          |
-| `GET /api/v1/invites`         | the invites that can still be accepted, without tokens                 |
-| `DELETE /api/v1/invites/:id`  | 204; the token stops working                                           |
-| `POST /api/v1/invites/accept` | the same as login (201): access token, user and refresh cookie. Public |
+| Route                         | Returns                                                |
+| ----------------------------- | ------------------------------------------------------ |
+| `POST /api/v1/invites`        | `{ id, email, role, expiresAt, token }` (201)          |
+| `GET /api/v1/invites`         | the invites that can still be accepted, without tokens |
+| `DELETE /api/v1/invites/:id`  | 204; the token stops working                           |
+| `POST /api/v1/invites/accept` | the new user (201). Public, and signs nobody in        |
 
 - No email is sent. The token is in the create response only and is stored as a SHA-256 hash.
 - An invite lasts 7 days and works once. The business, email and role come from the invite, never from the person accepting it.

@@ -29,11 +29,18 @@ describe('invites (e2e)', () => {
     http().delete(`/api/v1/invites/${id}`).auth(token, { type: 'bearer' });
   const accept = (token: string, name = 'Bilal') =>
     http().post('/api/v1/invites/accept').send({ token, name, password });
-  /** Invites and accepts, returning the new user's access token. */
+  const login = async (email: string) => {
+    const res = await http()
+      .post('/api/v1/auth/login')
+      .send({ email, password })
+      .expect(200);
+    return res.body.data.accessToken as string;
+  };
+  /** Invites, accepts and logs in, returning the new user's access token. */
   const join = async (email: string, role: string) => {
     const invited = await invite(owner, email, role).expect(201);
-    const res = await accept(invited.body.data.token).expect(201);
-    return res.body.data.accessToken as string;
+    await accept(invited.body.data.token).expect(201);
+    return login(email);
   };
   const expectInvalid = async (token: string) => {
     const res = await accept(token).expect(400);
@@ -50,7 +57,7 @@ describe('invites (e2e)', () => {
   });
   afterAll(() => app.close());
 
-  it('invites someone, who joins the business with the invited role and is signed in', async () => {
+  it('invites someone, who joins the business with the invited role and can log in', async () => {
     const invited = await invite(owner, ' Bilal@A.pk ', 'manager').expect(201);
     const { token, ...shown } = invited.body.data;
     expect(shown).toEqual({
@@ -64,17 +71,18 @@ describe('invites (e2e)', () => {
     expect((await list(owner).expect(200)).body.data).toEqual([shown]);
 
     const accepted = await accept(token).expect(201);
-    expect(accepted.body.data.user).toEqual({
+    expect(accepted.body.data).toEqual({
       id: expect.any(String),
       email: 'bilal@a.pk',
       name: 'Bilal',
       role: 'manager',
     });
-    expect(accepted.headers['set-cookie'][0]).toMatch(/^refresh_token=.+/);
+    // Accepting does not sign anyone in, so it leaves a login in the same browser alone.
+    expect(accepted.headers['set-cookie']).toBeUndefined();
 
     const me = (accessToken: string) =>
       http().get('/api/v1/auth/me').auth(accessToken, { type: 'bearer' });
-    const mine = await me(accepted.body.data.accessToken).expect(200);
+    const mine = await me(await login('bilal@a.pk')).expect(200);
     const owners = await me(owner).expect(200);
     expect(mine.body.data.tenant).toEqual(owners.body.data.tenant);
     expect((await list(owner).expect(200)).body.data).toEqual([]);
@@ -142,7 +150,7 @@ describe('invites (e2e)', () => {
     expect((await list(owner).expect(200)).body.data).toHaveLength(1);
     await expectInvalid(first.body.data.token);
     const res = await accept(second.body.data.token).expect(201);
-    expect(res.body.data.user.role).toBe('manager');
+    expect(res.body.data.role).toBe('manager');
   });
 
   it('refuses an unknown, used, cancelled or expired invite', async () => {

@@ -18,7 +18,7 @@ import {
   TenancyModule,
 } from '../src/core/tenancy/tenancy.module.js';
 import type { TenantRepository } from '../src/core/tenancy/tenant.repository.js';
-import { AppException } from '../src/core/http/app-exception.js';
+import { EntityNotFoundException } from '../src/core/tenancy/tenancy.errors.js';
 import { User } from '../src/core/users/user.entity.js';
 import { createTestApp, resetDatabase } from './app.js';
 
@@ -47,7 +47,7 @@ class UsersTestController {
   @Get(':id')
   async get(@Param('id') id: string) {
     const user = await this.users.findOne({ where: { id } });
-    if (!user) throw new AppException('NOT_FOUND', 'User not found', 404);
+    if (!user) throw new EntityNotFoundException('User');
     return user;
   }
 

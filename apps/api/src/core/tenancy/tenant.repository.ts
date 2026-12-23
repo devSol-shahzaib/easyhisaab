@@ -1,4 +1,3 @@
-import { HttpStatus } from '@nestjs/common';
 import {
   type DeepPartial,
   type FindManyOptions,
@@ -9,8 +8,11 @@ import {
 } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity.js';
 import { isUniqueViolation } from '../database/errors.js';
-import { AppException } from '../http/app-exception.js';
 import { RequestContext } from './request-context.js';
+import {
+  EntityExistsException,
+  EntityNotFoundException,
+} from './tenancy.errors.js';
 import type { TenantScopedEntity } from './tenant-scoped.entity.js';
 
 type Where<T> = FindOptionsWhere<T> | FindOptionsWhere<T>[] | undefined;
@@ -50,11 +52,7 @@ export class TenantRepository<T extends TenantScopedEntity> {
     } catch (e) {
       // Also covers a client-sent id that already exists, e.g. an offline record sent twice.
       if (isUniqueViolation(e)) {
-        throw new AppException(
-          'ALREADY_EXISTS',
-          `${this.repo.metadata.name} already exists`,
-          HttpStatus.CONFLICT,
-        );
+        throw new EntityExistsException(this.repo.metadata.name);
       }
       throw e;
     }
@@ -99,10 +97,6 @@ export class TenantRepository<T extends TenantScopedEntity> {
   }
 
   private notFound() {
-    return new AppException(
-      'NOT_FOUND',
-      `${this.repo.metadata.name} not found`,
-      HttpStatus.NOT_FOUND,
-    );
+    return new EntityNotFoundException(this.repo.metadata.name);
   }
 }

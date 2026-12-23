@@ -1,17 +1,18 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { PasswordHasher } from '@nestjs/authentication';
 import { AuthorizationService } from '@nestjs/authorization';
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, IsNull, MoreThan, type Repository } from 'typeorm';
 import { isUniqueViolation } from '../database/errors.js';
-import { AppException } from '../http/app-exception.js';
+import { EntityNotFoundException } from '../tenancy/tenancy.errors.js';
 import { InjectTenantRepository } from '../tenancy/tenancy.module.js';
 import type { TenantRepository } from '../tenancy/tenant.repository.js';
 import { EmailTakenException } from '../users/user.errors.js';
 import { User } from '../users/user.entity.js';
 import { UserPolicy } from '../users/user.policy.js';
 import { Invite } from './invite.entity.js';
+import { InviteInvalidException } from './invites.errors.js';
 import type { AcceptInviteInput, CreateInviteInput } from './invites.schema.js';
 
 const INVITE_DAYS = 7;
@@ -69,13 +70,7 @@ export class InvitesService {
     const invite = await this.invites.findOne({
       where: { id, acceptedAt: IsNull() },
     });
-    if (!invite) {
-      throw new AppException(
-        'NOT_FOUND',
-        'Invite not found',
-        HttpStatus.NOT_FOUND,
-      );
-    }
+    if (!invite) throw new EntityNotFoundException('Invite');
     await this.authorization.authorize(
       UserPolicy,
       'manageRole',
@@ -103,12 +98,7 @@ export class InvitesService {
           },
           { acceptedAt: now },
         );
-        if (!affected) {
-          throw new AppException(
-            'INVITE_INVALID',
-            'This invite is not valid any more, ask for a new one',
-          );
-        }
+        if (!affected) throw new InviteInvalidException();
         const { tenantId, email, role } = await em.findOneByOrFail(Invite, {
           tokenHash,
         });

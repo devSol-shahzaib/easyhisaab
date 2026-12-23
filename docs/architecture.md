@@ -44,7 +44,8 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/auth`     | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
 | `src/core/health`   | Terminus liveness and readiness checks                                                                                                                                |
 | `src/core/tenants`  | the `tenants` table and `POST /signup`                                                                                                                                |
-| `src/core/users`    | the `users` table                                                                                                                                                     |
+| `src/core/users`    | the `users` table and `UserPolicy`, the rules for who may manage whom                                                                                                 |
+| `src/core/invites`  | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
 | `src/core/tenancy`  | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
 | `src/migrations`    | TypeORM migrations, shared by core and modules                                                                                                                        |
 
@@ -56,7 +57,9 @@ flowchart LR
   Helmet --> Log[pino: request id + log line]
   Log --> Route["/api/v1/... route"]
   Route --> Guard["auth guard: user + tenant"]
-  Guard --> Pipe[Zod validation pipe]
+  Guard --> Can["authorization guard: @Can()"]
+  Can --> Pipe[Zod validation pipe]
+  Can -- not allowed --> Filter
   Guard -- no valid token --> Filter
   Pipe --> Handler
   Handler --> Wrap["ResponseInterceptor: { data }"]
@@ -68,9 +71,10 @@ flowchart LR
 2. pino assigns the request id and logs one line when the response finishes, with the user and tenant ids when someone is signed in.
 3. The route resolves under `/api/v1`. Unknown routes go straight to the filter as `NOT_FOUND`.
 4. The auth guard requires a valid access token unless the route is `@Public()`, and sets the current tenant.
-5. The validation pipe checks any parameter declared with `{ schema }`.
-6. The interceptor wraps the handler's return value in `{ data }`, unless the handler is marked `@RawResponse()`.
-7. Anything thrown ends in `ExceptionsFilter`, which writes `{ error: { code, message, details? } }` and logs 5xx errors.
+5. The authorization guard checks the route's `@Can()` rule. A route that declares none is refused.
+6. The validation pipe checks any parameter declared with `{ schema }`.
+7. The interceptor wraps the handler's return value in `{ data }`, unless the handler is marked `@RawResponse()`.
+8. Anything thrown ends in `ExceptionsFilter`, which writes `{ error: { code, message, details? } }` and logs 5xx errors.
 
 ## Configuration
 
@@ -141,6 +145,7 @@ flowchart LR
 ```mermaid
 erDiagram
   tenants ||--o{ users : has
+  tenants ||--o{ invites : has
   users ||--o{ refresh_token_families : "logs in"
   refresh_token_families ||--o{ refresh_tokens : has
   tenants {
@@ -155,6 +160,15 @@ erDiagram
     text name
     user_role role
     text password_hash
+  }
+  invites {
+    uuid id PK
+    uuid tenant_id FK
+    text email
+    user_role role
+    text token_hash
+    timestamptz expires_at
+    timestamptz accepted_at
   }
   refresh_token_families {
     uuid id PK
@@ -184,7 +198,7 @@ erDiagram
 
 ## Auth
 
-Built on `@nestjs/authentication`. Its global guard protects every route; `@Public()` opts one out (health, signup, login, refresh, logout).
+Built on `@nestjs/authentication`. Its global guard protects every route; `@Public()` opts one out (health, signup, login, refresh, logout, accepting an invite).
 
 ```mermaid
 flowchart LR
@@ -220,6 +234,41 @@ flowchart LR
 - A missing, unknown, expired, revoked or reused token, or a deleted user, returns 401 `REFRESH_TOKEN_INVALID`.
 - Logout ends one login. An access token already issued keeps working until it expires, at most 15 minutes.
 - `refresh_token_families` has one row per login and `refresh_tokens` one per token, stored as a SHA-256 hash. `PostgresRefreshTokenStore` reads and writes them for the package's `TokenService`. Expired logins are hard-deleted whenever a token is saved.
+
+## Roles
+
+Built on `@nestjs/authorization`. A policy is a class whose methods answer "may this user do this?"; `@Can(Policy, 'method')` puts the check on a route. Its guard runs after the authentication guard and refuses any route without `@Can()`, `@Can.Anyone()` or `@Public()`, so a forgotten check closes the route instead of opening it. A user who is not allowed gets 403 `FORBIDDEN`.
+
+| Action                     | Owner | Manager | Staff |
+| -------------------------- | ----- | ------- | ----- |
+| See pending invites        | yes   | yes     | no    |
+| Invite or cancel a staff   | yes   | yes     | no    |
+| Invite or cancel a manager | yes   | no      | no    |
+
+The rules are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner.
+
+### Invites
+
+```mermaid
+flowchart LR
+  Create["POST /invites"] -- "token, shown once" --> Inviter
+  Inviter -- "shares it" --> Person["invited person"]
+  Person -- "token, name, password" --> Accept["POST /invites/accept"]
+  Accept --> User["new user, can log in"]
+```
+
+| Route                         | Returns                                                |
+| ----------------------------- | ------------------------------------------------------ |
+| `POST /api/v1/invites`        | `{ id, email, role, expiresAt, token }` (201)          |
+| `GET /api/v1/invites`         | the invites that can still be accepted, without tokens |
+| `DELETE /api/v1/invites/:id`  | 204; the token stops working                           |
+| `POST /api/v1/invites/accept` | the new user (201). Public, and signs nobody in        |
+
+- No email is sent. The token is in the create response only and is stored as a SHA-256 hash.
+- An invite lasts 7 days and works once. The business, email and role come from the invite, never from the person accepting it.
+- Inviting the same email again replaces the pending invite, so only the newest token works. That needs the same permission as cancelling the old one.
+- An email that already has an account, in any business, returns 409 `EMAIL_TAKEN`, both when inviting and when accepting.
+- An unknown, used, cancelled or expired token returns 400 `INVITE_INVALID`. Another business's invite is 404.
 
 ## Stock ledger
 

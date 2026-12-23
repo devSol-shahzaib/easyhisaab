@@ -3,11 +3,14 @@ import {
   RefreshTokenError,
   TokenService,
 } from '@nestjs/authentication';
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
-import { AppException } from '../http/app-exception.js';
 import { User } from '../users/user.entity.js';
+import {
+  InvalidCredentialsException,
+  RefreshTokenInvalidException,
+} from './auth.errors.js';
 import {
   type LoginInput,
   type LoginResult,
@@ -42,11 +45,7 @@ export class AuthService {
     // Verify even without a user: it takes the same time, so timing doesn't reveal which emails exist.
     const valid = await this.hasher.verify(password, user?.passwordHash);
     if (!user || !valid) {
-      throw new AppException(
-        'INVALID_CREDENTIALS',
-        'Wrong email or password',
-        HttpStatus.UNAUTHORIZED,
-      );
+      throw new InvalidCredentialsException();
     }
     return {
       ...(await this.tokens.issue(user.id)),
@@ -66,11 +65,7 @@ export class AuthService {
       });
     } catch (e) {
       if (!(e instanceof RefreshTokenError)) throw e;
-      throw new AppException(
-        'REFRESH_TOKEN_INVALID',
-        'Your session has ended, log in again',
-        HttpStatus.UNAUTHORIZED,
-      );
+      throw new RefreshTokenInvalidException();
     }
   }
 

@@ -5,6 +5,7 @@ import { AuthModule } from './core/auth/auth.module.js';
 import { type Env, validateEnv } from './core/config/env.js';
 import { DatabaseModule } from './core/database/database.module.js';
 import { HealthModule } from './core/health/health.module.js';
+import { InvitesModule } from './core/invites/invites.module.js';
 import { loggerConfig } from './core/logging/logger.config.js';
 import { RequestContextModule } from './core/tenancy/request-context.js';
 import { TenantsModule } from './core/tenants/tenants.module.js';
@@ -25,6 +26,7 @@ import { TenantsModule } from './core/tenants/tenants.module.js';
     AuthModule,
     HealthModule,
     TenantsModule,
+    InvitesModule,
   ],
 })
 export class AppModule {}

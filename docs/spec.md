@@ -44,7 +44,7 @@ docker-compose.yml
 
 - Auth: signup, login, JWT access token + refresh token rotation, logout, password hashing
 - Tenants: a business signs up as a tenant; every query is scoped to the tenant
-- Users and roles: owner, manager, staff; staff invites; `@Roles()` guard; `@CurrentUser()` and `@TenantId()` decorators
+- Users and roles: owner, manager, staff; staff invites; role checks with `@nestjs/authorization` policies and `@Can()`; `@CurrentUser()` decorator
 - Audit log: who changed what and when
 - Health: liveness and readiness checks (Terminus)
 - Shared plumbing: config module, global exception filter, a single response format, request logging, pagination, rate limiting (throttler)
@@ -76,7 +76,7 @@ docker-compose.yml
    2. Database: TypeORM, migrations, base entity (UUID, timestamps, soft delete), readiness check
    3. Multi-tenancy and signup: tenant plus owner user, tenant scoping enforced
    4. Auth: login, JWT, refresh rotation, logout
-   5. Users and roles: invites, `@Roles()`, `@CurrentUser()`, `@TenantId()`
+   5. Users and roles: invites, role policies with `@Can()`, `@CurrentUser()`
    6. Audit log
    7. API plumbing: rate limiting, idempotency keys, cursor pagination
    8. Categories and products
@@ -100,6 +100,8 @@ docker-compose.yml
 - Tenancy: shared tables with a `tenant_id` column, enforced in one place. Row-level security can be added later.
 - Schemas: each app owns its Zod schemas and there is no `packages/shared`, so the api and web can be deployed separately. Frontends get request and response types from the generated api-client.
 - Money: integer paisa stored as `bigint`, one currency per tenant (PKR default). Quantities: `numeric(14,3)`.
+- Role checks: `@nestjs/authorization` policies instead of our own `@Roles()` guard. There is no `@TenantId()`, since `TenantRepository` already limits every query to the tenant.
+- Invites: no emails yet. The api returns the invite token once and the inviter shares it.
 - Response format: `{ data, meta? }` on success, `{ error: { code, message, details? } }` on failure.
 
 ## Still open

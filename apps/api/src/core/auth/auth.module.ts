@@ -1,4 +1,5 @@
 import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthorizationModule } from '@nestjs/authorization';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -29,6 +30,9 @@ import { PostgresRefreshTokenStore } from './refresh-token.store.js';
         refreshToken: { ttl: `${REFRESH_TOKEN_DAYS}d`, absoluteTtl: '90d' },
       }),
     }),
+    // Global, and listed after authentication because its guard needs the user. It refuses any route
+    // that has no @Can(), @Can.Anyone() or @Public().
+    AuthorizationModule.forRoot(),
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtAuth, PostgresRefreshTokenStore, RefreshCookie],

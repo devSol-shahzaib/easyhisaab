@@ -1,6 +1,8 @@
 import { Public } from '@nestjs/authentication';
-import { Body, Controller, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, HttpStatus, Post, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { RefreshCookie } from '../auth/refresh-cookie.js';
 import { ApiData } from '../http/api-data.decorator.js';
 import {
   type SignupInput,
@@ -12,13 +14,21 @@ import { SignupService } from './signup.service.js';
 @ApiTags('auth')
 @Controller('signup')
 export class SignupController {
-  constructor(private readonly signupService: SignupService) {}
+  constructor(
+    private readonly signupService: SignupService,
+    private readonly cookie: RefreshCookie,
+  ) {}
 
   /** Registers a business and its owner account, and signs the owner in. */
   @Public()
   @Post()
   @ApiData(signupResultSchema, HttpStatus.CREATED)
-  signup(@Body({ schema: signupSchema }) body: SignupInput) {
-    return this.signupService.signup(body);
+  async signup(
+    @Body({ schema: signupSchema }) body: SignupInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { refreshToken, ...result } = await this.signupService.signup(body);
+    this.cookie.set(res, refreshToken);
+    return result;
   }
 }

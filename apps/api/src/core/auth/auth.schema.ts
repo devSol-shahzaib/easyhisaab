@@ -37,5 +37,10 @@ export const loginResultSchema = z.object({
 });
 export type LoginResult = z.infer<typeof loginResultSchema>;
 
+export const refreshResultSchema = loginResultSchema.omit({ user: true });
+
+/** What services return: the controller moves the refresh token to the cookie and sends the rest. */
+export type WithRefreshToken<T> = T & { refreshToken: string };
+
 export const meSchema = z.object({ user: userSchema, tenant: tenantSchema });
 export type Me = z.infer<typeof meSchema>;

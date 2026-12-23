@@ -1,21 +1,20 @@
 import { AuthenticationModule } from '@nestjs/authentication';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import type { Env } from '../config/env.js';
 import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuth } from './jwt-auth.provider.js';
-
-declare module '@nestjs/authentication' {
-  interface AuthenticationTypes {
-    refreshTokens: false;
-  }
-}
+import { REFRESH_TOKEN_DAYS, RefreshCookie } from './refresh-cookie.js';
+import { RefreshToken, RefreshTokenFamily } from './refresh-token.entity.js';
+import { PostgresRefreshTokenStore } from './refresh-token.store.js';
 
 @Module({
   imports: [
     UsersModule,
+    TypeOrmModule.forFeature([RefreshToken, RefreshTokenFamily]),
     // Global: its guard protects every route that is not @Public(), and any module can inject its services.
     AuthenticationModule.forRootAsync({
       inject: [ConfigService],
@@ -26,12 +25,13 @@ declare module '@nestjs/authentication' {
           audience: 'easyhisaab',
           ttl: '15m',
         },
-        // shortcut: access tokens only, until part 2 of the auth chunk adds the refresh token store.
-        refreshToken: false,
+        // Each refresh gives a new 30-day token, but after 90 days the user has to log in again.
+        refreshToken: { ttl: `${REFRESH_TOKEN_DAYS}d`, absoluteTtl: '90d' },
       }),
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtAuth],
+  providers: [AuthService, JwtAuth, PostgresRefreshTokenStore, RefreshCookie],
+  exports: [RefreshCookie],
 })
 export class AuthModule {}

@@ -7,7 +7,7 @@ import {
   type WithRefreshToken,
 } from '../auth/auth.schema.js';
 import { isUniqueViolation } from '../database/errors.js';
-import { emailTaken } from '../users/email-taken.js';
+import { EmailTakenException } from '../users/user.errors.js';
 import { User } from '../users/user.entity.js';
 import type { SignupInput, SignupResult } from './signup.schema.js';
 import { Tenant } from './tenant.entity.js';
@@ -53,7 +53,8 @@ export class SignupService {
       });
     } catch (e) {
       // The unique index decides, so two signups racing for one email can't both win.
-      if (isUniqueViolation(e, 'users_email_unique')) throw emailTaken();
+      if (isUniqueViolation(e, 'users_email_unique'))
+        throw new EmailTakenException();
       throw e;
     }
   }

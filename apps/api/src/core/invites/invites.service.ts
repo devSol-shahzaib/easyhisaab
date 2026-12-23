@@ -8,7 +8,7 @@ import { isUniqueViolation } from '../database/errors.js';
 import { AppException } from '../http/app-exception.js';
 import { InjectTenantRepository } from '../tenancy/tenancy.module.js';
 import type { TenantRepository } from '../tenancy/tenant.repository.js';
-import { emailTaken } from '../users/email-taken.js';
+import { EmailTakenException } from '../users/user.errors.js';
 import { User } from '../users/user.entity.js';
 import { UserPolicy } from '../users/user.policy.js';
 import { Invite } from './invite.entity.js';
@@ -34,7 +34,7 @@ export class InvitesService {
   /** Invites someone, or replaces their pending invite: the old token stops working. */
   async create(user: User, { email, role }: CreateInviteInput) {
     await this.authorization.authorize(UserPolicy, 'manageRole', user, role);
-    if (await this.users.existsBy({ email })) throw emailTaken();
+    if (await this.users.existsBy({ email })) throw new EmailTakenException();
 
     const token = randomBytes(32).toString('base64url');
     const values = {
@@ -118,7 +118,8 @@ export class InvitesService {
       });
     } catch (e) {
       // They signed up on their own after being invited.
-      if (isUniqueViolation(e, 'users_email_unique')) throw emailTaken();
+      if (isUniqueViolation(e, 'users_email_unique'))
+        throw new EmailTakenException();
       throw e;
     }
   }

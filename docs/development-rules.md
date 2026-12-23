@@ -57,6 +57,7 @@ pnpm migration:revert                                   # undo the last one
 - Every route is under `/api/v1`, health checks included (`/api/v1/health/live`).
 - Success: `{ data, meta? }`, with `meta` holding the pagination cursor. The one exception is health checks, which return Terminus' own shape for hosting platforms and monitors (`@RawResponse()`). Error: `{ error: { code, message, details? } }`, where `code` is a stable string such as `STOCK_INSUFFICIENT`. Throw `AppException(code, message, status, details?)` for errors the client should handle. Unexpected errors become `INTERNAL_ERROR` and their message never reaches the client.
 - Every route needs an access token unless it is marked `@Public()` (from `@nestjs/authentication`). A public route must not touch tenant data. Read the signed-in user with `@CurrentUser()`.
+- Every route also says who may use it: `@Can(Policy, 'ability')` for a role check, or `@Can.Anyone()` for any signed-in user. A route with neither answers 403. A rule that depends on the body or on a loaded row is checked in the service with `AuthorizationService.authorize()`.
 - Lists use cursor pagination. Write endpoints accept an idempotency key.
 - Request bodies, params and queries are validated with `@Body({ schema })` and friends; failures return `VALIDATION_FAILED` with per-field `details`.
 - Document success responses with `@ApiData(schema)`, or `@ApiData(schema, HttpStatus.CREATED)` for a 201. The error response is added to every operation automatically.

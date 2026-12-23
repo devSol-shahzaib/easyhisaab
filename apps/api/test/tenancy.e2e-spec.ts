@@ -1,4 +1,5 @@
 import { Public } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import {
   Body,
   Controller,
@@ -23,6 +24,7 @@ import { createTestApp, resetDatabase } from './app.js';
 
 // Plays the part of a feature module: the users table reached only through TenantRepository.
 // Bodies are deliberately unvalidated so forged fields reach the repository.
+@Can.Anyone()
 @Controller('test/users')
 class UsersTestController {
   constructor(

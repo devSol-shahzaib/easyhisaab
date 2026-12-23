@@ -1,4 +1,5 @@
 import { CurrentUser, Public } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import {
   Body,
   Controller,
@@ -72,6 +73,7 @@ export class AuthController {
   }
 
   /** The signed-in user and their business. */
+  @Can.Anyone()
   @Get('me')
   @ApiData(meSchema)
   me(@CurrentUser() user: User) {

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { map } from 'rxjs';
+import { Page } from './pagination.js';
 
 const RAW_RESPONSE = 'rawResponse';
 
@@ -22,8 +23,12 @@ export class ResponseInterceptor implements NestInterceptor {
       context.getHandler(),
       context.getClass(),
     ]);
-    return raw
-      ? next.handle()
-      : next.handle().pipe(map((data: unknown) => ({ data: data ?? null })));
+    return raw ? next.handle() : next.handle().pipe(map(wrap));
   }
+}
+
+function wrap(result: unknown) {
+  return result instanceof Page
+    ? { data: result.items, meta: { nextCursor: result.nextCursor } }
+    : { data: result ?? null };
 }

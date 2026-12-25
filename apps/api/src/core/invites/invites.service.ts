@@ -6,6 +6,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, IsNull, MoreThan, type Repository } from 'typeorm';
 import { recordChange } from '../audit/record-change.js';
 import { isUniqueViolation } from '../database/errors.js';
+import type { PageQuery } from '../http/pagination.js';
 import { EntityNotFoundException } from '../tenancy/tenancy.errors.js';
 import { InjectTenantRepository } from '../tenancy/tenancy.module.js';
 import type { TenantRepository } from '../tenancy/tenant.repository.js';
@@ -60,10 +61,10 @@ export class InvitesService {
     return { ...(await this.invites.update(pending.id, values)), token };
   }
 
-  listPending() {
-    return this.invites.find({
+  listPending(page: PageQuery) {
+    return this.invites.findPage(page, {
       where: { acceptedAt: IsNull(), expiresAt: MoreThan(new Date()) },
-      order: { id: 'DESC' },
+      order: 'DESC',
     });
   }
 

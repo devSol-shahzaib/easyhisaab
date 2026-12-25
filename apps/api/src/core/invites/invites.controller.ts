@@ -9,11 +9,17 @@ import {
   HttpStatus,
   Param,
   Post,
+  Query,
 } from '@nestjs/common';
 import { ApiNoContentResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { userSchema } from '../auth/auth.schema.js';
 import { ApiData } from '../http/api-data.decorator.js';
+import {
+  ApiPage,
+  type PageQuery,
+  pageQuerySchema,
+} from '../http/pagination.js';
 import type { User } from '../users/user.entity.js';
 import { UserPolicy } from '../users/user.policy.js';
 import {
@@ -45,9 +51,9 @@ export class InvitesController {
 
   /** Invites that can still be accepted, newest first. */
   @Get()
-  @ApiData(z.array(inviteSchema))
-  async list() {
-    return z.array(inviteSchema).parse(await this.invites.listPending());
+  @ApiPage(inviteSchema)
+  async list(@Query({ schema: pageQuerySchema }) query: PageQuery) {
+    return (await this.invites.listPending(query)).parse(inviteSchema);
   }
 
   /** Cancels an invite, so its token stops working. */

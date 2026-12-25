@@ -1,6 +1,7 @@
 import { TokenService } from '@nestjs/authentication';
 import { AuthorizationService } from '@nestjs/authorization';
 import { Injectable } from '@nestjs/common';
+import type { PageQuery } from '../http/pagination.js';
 import { EntityNotFoundException } from '../tenancy/tenancy.errors.js';
 import { InjectTenantRepository } from '../tenancy/tenancy.module.js';
 import type { TenantRepository } from '../tenancy/tenant.repository.js';
@@ -17,8 +18,8 @@ export class UsersService {
     private readonly tokens: TokenService,
   ) {}
 
-  list() {
-    return this.users.find({ order: { id: 'ASC' } });
+  list(page: PageQuery) {
+    return this.users.findPage(page, { order: 'ASC' });
   }
 
   /** Needs permission over both the old and the new role, so managers can't promote anyone. */

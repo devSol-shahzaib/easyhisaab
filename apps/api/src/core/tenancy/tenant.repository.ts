@@ -3,13 +3,17 @@ import {
   type EntityManager,
   type FindManyOptions,
   type FindOneOptions,
+  type FindOptionsOrder,
   type FindOptionsWhere,
   IsNull,
+  LessThan,
+  MoreThan,
   type Repository,
 } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity.js';
 import { recordChange } from '../audit/record-change.js';
 import { isUniqueViolation } from '../database/errors.js';
+import { Page, type PageQuery } from '../http/pagination.js';
 import { RequestContext } from './request-context.js';
 import {
   EntityExistsException,
@@ -37,6 +41,30 @@ export class TenantRepository<T extends TenantScopedEntity> {
 
   async findOne(options: FindOneOptions<T>) {
     return this.repo.findOne({ ...options, where: this.scoped(options.where) });
+  }
+
+  /** One page in id order, which is creation order. The cursor is the last id of the page before. */
+  async findPage(
+    { cursor, limit }: PageQuery,
+    {
+      where,
+      order,
+      ...options
+    }: Omit<FindManyOptions<T>, 'where' | 'order' | 'skip' | 'take'> & {
+      where?: FindOptionsWhere<T>;
+      order: 'ASC' | 'DESC';
+    },
+  ): Promise<Page<T>> {
+    const after = order === 'ASC' ? MoreThan(cursor) : LessThan(cursor);
+    const rows = await this.find({
+      ...options,
+      where: { ...where, ...(cursor && { id: after }) } as FindOptionsWhere<T>,
+      order: { id: order } as FindOptionsOrder<T>,
+      // One extra row tells whether there is a next page.
+      take: limit + 1,
+    });
+    const items = rows.slice(0, limit);
+    return new Page(items, rows.length > limit ? items.at(-1)!.id : null);
   }
 
   async count(options: FindManyOptions<T> = {}) {

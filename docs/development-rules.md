@@ -61,7 +61,7 @@ pnpm migration:revert                                   # undo the last one
 - Each feature lists the errors its clients should handle in one file, `<feature>.errors.ts`, as classes that extend `AppException(code, message, status, details?)`. Services throw those classes and never build an `AppException` inline. A missing row or an id that already exists uses the shared `EntityNotFoundException` and `EntityExistsException` from `src/core/tenancy/tenancy.errors.ts`.
 - Every route needs an access token unless it is marked `@Public()` (from `@nestjs/authentication`). A public route must not touch tenant data. Read the signed-in user with `@CurrentUser()`.
 - Every route also says who may use it: `@Can(Policy, 'ability')` for a role check, or `@Can.Anyone()` for any signed-in user. A route with neither answers 403. A rule that depends on the body or on a loaded row is checked in the service with `AuthorizationService.authorize()`.
-- Lists use cursor pagination. Write endpoints accept an idempotency key.
+- Lists use cursor pagination: extend `pageQuerySchema` for the query, read with `TenantRepository.findPage()` and document with `@ApiPage(itemSchema)`. Write endpoints accept an idempotency key.
 - Request bodies, params and queries are validated with `@Body({ schema })` and friends; failures return `VALIDATION_FAILED` with per-field `details`.
 - Document success responses with `@ApiData(schema)`, or `@ApiData(schema, HttpStatus.CREATED)` for a 201. The error response is added to every operation automatically.
 - Every endpoint is documented in Swagger at `/api/docs` as it is built. Swagger is on in every environment except production.

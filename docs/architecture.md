@@ -57,7 +57,9 @@ flowchart LR
   Req[Request] --> Helmet[helmet headers]
   Helmet --> Log[pino: request id + log line]
   Log --> Route["/api/v1/... route"]
-  Route --> Guard["auth guard: user + tenant"]
+  Route --> Limit["rate limit guard: per IP"]
+  Limit --> Guard["auth guard: user + tenant"]
+  Limit -- too many --> Filter
   Guard --> Can["authorization guard: @Can()"]
   Can --> Pipe[Zod validation pipe]
   Can -- not allowed --> Filter
@@ -71,11 +73,12 @@ flowchart LR
 1. helmet sets security headers on every response.
 2. pino assigns the request id and logs one line when the response finishes, with the user and tenant ids when someone is signed in.
 3. The route resolves under `/api/v1`. Unknown routes go straight to the filter as `NOT_FOUND`.
-4. The auth guard requires a valid access token unless the route is `@Public()`, and sets the current tenant.
-5. The authorization guard checks the route's `@Can()` rule. A route that declares none is refused.
-6. The validation pipe checks any parameter declared with `{ schema }`.
-7. The interceptor wraps the handler's return value in `{ data }`, or `{ data, meta }` for a `Page`, unless the handler is marked `@RawResponse()`.
-8. Anything thrown ends in `ExceptionsFilter`, which writes `{ error: { code, message, details? } }` and logs 5xx errors.
+4. The rate limit guard refuses an IP address that sends too many requests, see [Rate limits](#rate-limits).
+5. The auth guard requires a valid access token unless the route is `@Public()`, and sets the current tenant.
+6. The authorization guard checks the route's `@Can()` rule. A route that declares none is refused.
+7. The validation pipe checks any parameter declared with `{ schema }`.
+8. The interceptor wraps the handler's return value in `{ data }`, or `{ data, meta }` for a `Page`, unless the handler is marked `@RawResponse()`.
+9. Anything thrown ends in `ExceptionsFilter`, which writes `{ error: { code, message, details? } }` and logs 5xx errors.
 
 ## Configuration
 
@@ -86,6 +89,7 @@ flowchart LR
 | `NODE_ENV`     | `development` | `development`, `test` or `production`. Swagger is off in production; pretty logs only in development |
 | `PORT`         | `3000`        |                                                                                                      |
 | `LOG_LEVEL`    | `info`        | pino level; tests run with `silent`                                                                  |
+| `TRUST_PROXY`  | `0`           | how many proxies sit in front of the api, see [Rate limits](#rate-limits)                            |
 | `JWT_SECRET`   | (required)    | signs access tokens, at least 32 characters. Changing it signs everyone out                          |
 | `DATABASE_URL` | (required)    | `postgres://` or `postgresql://` URL. e2e tests point it at `easyhisaab_test`                        |
 
@@ -118,6 +122,23 @@ Every list takes `?limit=` (1 to 100, default 50) and `?cursor=`, and answers:
 - The cursor is the id of the last row. Ids are UUIDv7, so id order is creation order, and rows added while someone reads never repeat or push out others.
 - `TenantRepository.findPage()` does the work. It reads one row more than the limit to know whether another page follows.
 - There is no total count, since counting a large table is slow.
+
+## Rate limits
+
+`@nestjs/throttler` counts requests per IP address, for each route on its own.
+
+| Route                                      | Requests a minute |
+| ------------------------------------------ | ----------------- |
+| `POST /auth/login`, `POST /invites/accept` | 10                |
+| `POST /signup`                             | 5                 |
+| Health checks                              | no limit          |
+| Every other route                          | 300               |
+
+- Over the limit, the route answers 429 `TOO_MANY_REQUESTS` to that address for one minute. The `Retry-After` header holds the seconds left.
+- Other responses carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`.
+- Accounts are never locked, since anyone could then lock out someone else by typing wrong passwords.
+- Counts live in memory: a restart clears them, and each copy of the api would count on its own. They move to Redis when a second copy runs.
+- `TRUST_PROXY` must match the number of proxies in front of the api, the web app's server included. Too low and everyone behind a proxy shares one limit; too high and a client can fake its address with `X-Forwarded-For`.
 
 ## Health
 

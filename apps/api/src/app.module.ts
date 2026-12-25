@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { minutes, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AuditModule } from './core/audit/audit.module.js';
 import { AuthModule } from './core/auth/auth.module.js';
@@ -22,6 +24,12 @@ import { TenantsModule } from './core/tenants/tenants.module.js';
           LOG_LEVEL: config.get('LOG_LEVEL', { infer: true }),
         }),
     }),
+    // Each route counts requests per IP address. Routes that check a password or token set a lower limit with @Throttle().
+    // shortcut: counts live in memory, move them to Redis when more than one copy of the api runs.
+    ThrottlerModule.forRoot({
+      throttlers: [{ limit: 300, ttl: minutes(1) }],
+      errorMessage: 'Too many requests, try again later',
+    }),
     RequestContextModule,
     DatabaseModule,
     AuthModule,
@@ -30,5 +38,7 @@ import { TenantsModule } from './core/tenants/tenants.module.js';
     InvitesModule,
     AuditModule,
   ],
+  // Runs before the authentication guard, so requests without a valid token count too.
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

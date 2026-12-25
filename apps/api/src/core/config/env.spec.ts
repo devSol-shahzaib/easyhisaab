@@ -10,6 +10,7 @@ describe('validateEnv', () => {
       DATABASE_URL,
       JWT_SECRET,
       PORT: 4000,
+      TRUST_PROXY: 0,
       LOG_LEVEL: 'info',
     });
   });

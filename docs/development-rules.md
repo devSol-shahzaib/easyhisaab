@@ -61,6 +61,7 @@ pnpm migration:revert                                   # undo the last one
 - Each feature lists the errors its clients should handle in one file, `<feature>.errors.ts`, as classes that extend `AppException(code, message, status, details?)`. Services throw those classes and never build an `AppException` inline. A missing row or an id that already exists uses the shared `EntityNotFoundException` and `EntityExistsException` from `src/core/tenancy/tenancy.errors.ts`.
 - Every route needs an access token unless it is marked `@Public()` (from `@nestjs/authentication`). A public route must not touch tenant data. Read the signed-in user with `@CurrentUser()`.
 - Every route also says who may use it: `@Can(Policy, 'ability')` for a role check, or `@Can.Anyone()` for any signed-in user. A route with neither answers 403. A rule that depends on the body or on a loaded row is checked in the service with `AuthorizationService.authorize()`.
+- Every route is rate limited per IP address. A public route that checks a password or token, or creates an account, sets a lower limit with `@Throttle({ default: { limit } })`.
 - Lists use cursor pagination: extend `pageQuerySchema` for the query, read with `TenantRepository.findPage()` and document with `@ApiPage(itemSchema)`. Write endpoints accept an idempotency key.
 - Request bodies, params and queries are validated with `@Body({ schema })` and friends; failures return `VALIDATION_FAILED` with per-field `details`.
 - Document success responses with `@ApiData(schema)`, or `@ApiData(schema, HttpStatus.CREATED)` for a 201. The error response is added to every operation automatically.
@@ -70,7 +71,7 @@ pnpm migration:revert                                   # undo the last one
 
 - Unit tests (Vitest) for any real logic: stock math, token rotation, tenant scoping.
 - One e2e file (Vitest + supertest) per endpoint group, run against a real Postgres: Docker Compose locally, a service container in CI. Each covers the main success path, auth and role failures, and tenant isolation (tenant A cannot see tenant B's data).
-- e2e files run one at a time and each starts by emptying the tables with `resetDatabase(app)` from `test/app.ts`.
+- e2e files run one at a time and each starts by emptying the tables with `resetDatabase(app)` from `test/app.ts`. Rate limits are off in `createTestApp()` unless a test asks for them.
 - The backend counts as complete when every chunk passes these tests locally. Deployment comes after the frontend.
 
 ## Logging and config

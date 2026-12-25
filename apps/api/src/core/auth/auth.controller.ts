@@ -11,6 +11,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { ApiNoContentResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { ApiData } from '../http/api-data.decorator.js';
 import type { User } from '../users/user.entity.js';
@@ -34,6 +35,7 @@ export class AuthController {
 
   /** Exchanges an email and password for an access token, and sets the refresh token cookie. */
   @Public()
+  @Throttle({ default: { limit: 10 } })
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiData(loginResultSchema)

@@ -12,6 +12,9 @@ import { validationPipe } from './core/http/validation.js';
 
 /** Everything that must be identical in main.ts and the e2e tests. */
 export function configureApp(app: NestExpressApplication) {
+  const config = app.get(ConfigService<Env, true>);
+  // Decides whether req.ip, which rate limits count by, is read from X-Forwarded-For.
+  app.set('trust proxy', config.get('TRUST_PROXY', { infer: true }));
   app.use(helmet());
   app.use(cookieParser());
   app.setGlobalPrefix('api');
@@ -21,7 +24,6 @@ export function configureApp(app: NestExpressApplication) {
   app.useGlobalFilters(new ExceptionsFilter());
   app.enableShutdownHooks();
 
-  const config = app.get(ConfigService<Env, true>);
   if (config.get('NODE_ENV', { infer: true }) !== 'production')
     setupSwagger(app);
 }

@@ -11,6 +11,7 @@ import {
   HealthCheckService,
   TypeOrmHealthIndicator,
 } from '@nestjs/terminus';
+import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { RawResponse } from '../http/response.interceptor.js';
 
@@ -18,6 +19,7 @@ import { RawResponse } from '../http/response.interceptor.js';
 @ApiTags('health')
 @RawResponse()
 @Public()
+@SkipThrottle()
 @Controller('health')
 export class HealthController {
   constructor(

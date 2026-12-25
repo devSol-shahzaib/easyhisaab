@@ -12,6 +12,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiNoContentResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { userSchema } from '../auth/auth.schema.js';
 import { ApiData } from '../http/api-data.decorator.js';
@@ -69,6 +70,7 @@ export class InvitesController {
 
   /** Creates the invited person's account. They log in afterwards like anyone else. */
   @Public()
+  @Throttle({ default: { limit: 10 } })
   @Post('accept')
   @ApiData(userSchema, HttpStatus.CREATED)
   async accept(@Body({ schema: acceptInviteSchema }) body: AcceptInviteInput) {

@@ -136,7 +136,7 @@ Every list takes `?limit=` (1 to 100, default 50) and `?cursor=`, and answers:
 
 - Over the limit, the route answers 429 `TOO_MANY_REQUESTS` to that address for one minute. The `Retry-After` header holds the seconds left.
 - Other responses carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`.
-- Accounts are never locked, since anyone could then lock out someone else by typing wrong passwords.
+- Login also has a limit per email, see [Failed logins](#failed-logins).
 - Counts live in memory: a restart clears them, and each copy of the api would count on its own. They move to Redis when a second copy runs.
 - `TRUST_PROXY` must match the number of proxies in front of the api, the web app's server included. Too low and everyone behind a proxy shares one limit; too high and a client can fake its address with `X-Forwarded-For`.
 
@@ -269,6 +269,15 @@ flowchart LR
 
 - The access token is an HS256 JWT that lasts 15 minutes and holds only the user id. `JwtAuth` loads the user on every request, so a deleted user is locked out at once and the tenant always comes from the database.
 - A wrong password and an unknown email both return 401 `INVALID_CREDENTIALS` and take the same time. A missing, invalid or expired token returns 401 `UNAUTHENTICATED`.
+
+### Failed logins
+
+- After 10 failed logins for one email, from any IP address, login answers 429 `TOO_MANY_LOGINS` for that email until 15 minutes after the first one. `details.retryAfterSeconds` holds the wait.
+- The right password is refused too, otherwise a bot could keep guessing. Trying again doesn't make the wait longer, and people who are already signed in are not affected.
+- A login that works sets the count back to zero.
+- Unknown emails are limited the same way, so the answer doesn't reveal which emails exist.
+- Someone can block a login for a while by typing wrong passwords. That is why it is a short wait and never a lock.
+- Counts live in memory, like the [rate limits](#rate-limits).
 
 ### Refresh tokens
 

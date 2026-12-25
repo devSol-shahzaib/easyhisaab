@@ -8,6 +8,7 @@ import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuth } from './jwt-auth.provider.js';
+import { LoginAttempts } from './login-attempts.js';
 import { REFRESH_TOKEN_DAYS, RefreshCookie } from './refresh-cookie.js';
 import { RefreshToken, RefreshTokenFamily } from './refresh-token.entity.js';
 import { PostgresRefreshTokenStore } from './refresh-token.store.js';
@@ -35,7 +36,13 @@ import { PostgresRefreshTokenStore } from './refresh-token.store.js';
     AuthorizationModule.forRoot(),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtAuth, PostgresRefreshTokenStore, RefreshCookie],
+  providers: [
+    AuthService,
+    JwtAuth,
+    LoginAttempts,
+    PostgresRefreshTokenStore,
+    RefreshCookie,
+  ],
   exports: [RefreshCookie],
 })
 export class AuthModule {}

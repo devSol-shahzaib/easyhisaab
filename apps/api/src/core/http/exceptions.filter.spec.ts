@@ -3,6 +3,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { z } from 'zod';
 import { AppException } from './app-exception.js';
 import { toErrorResponse } from './exceptions.filter.js';
 import { toValidationException } from './validation.js';
@@ -82,5 +83,12 @@ describe('toValidationException', () => {
       { path: 'items.0.sku', message: 'Required' },
       { path: '', message: 'Invalid body' },
     ]);
+  });
+
+  it('lists the allowed options without quotes', () => {
+    const result = z.enum(['manager', 'staff']).safeParse('owner');
+    expect(result.error?.issues[0]?.message).toBe(
+      'Must be one of: manager, staff',
+    );
   });
 });

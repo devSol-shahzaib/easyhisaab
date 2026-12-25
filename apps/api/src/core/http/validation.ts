@@ -3,7 +3,16 @@ import {
   StandardSchemaValidationPipe,
   type StandardSchemaValidationPipeOptions,
 } from '@nestjs/common';
+import { z } from 'zod';
 import { AppException } from './app-exception.js';
+
+// Zod's own message quotes each option, which JSON then escapes as \"manager\".
+z.config({
+  customError: (issue) =>
+    issue.code === 'invalid_value'
+      ? `Must be one of: ${issue.values.join(', ')}`
+      : undefined,
+});
 
 type Issues = Parameters<
   NonNullable<StandardSchemaValidationPipeOptions['exceptionFactory']>

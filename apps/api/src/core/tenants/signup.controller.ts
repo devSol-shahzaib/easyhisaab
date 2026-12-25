@@ -1,6 +1,7 @@
 import { Public } from '@nestjs/authentication';
 import { Body, Controller, HttpStatus, Post, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { RefreshCookie } from '../auth/refresh-cookie.js';
 import { ApiData } from '../http/api-data.decorator.js';
@@ -21,6 +22,7 @@ export class SignupController {
 
   /** Registers a business and its owner account, and signs the owner in. */
   @Public()
+  @Throttle({ default: { limit: 5 } })
   @Post()
   @ApiData(signupResultSchema, HttpStatus.CREATED)
   async signup(

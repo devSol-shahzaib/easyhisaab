@@ -11,14 +11,19 @@ class Thing {
 
 function setup() {
   const repo = {
-    metadata: { name: 'Thing' },
+    metadata: { name: 'Thing', columns: [] },
     find: vi.fn().mockResolvedValue([]),
     findOne: vi.fn().mockResolvedValue({ id: '1' }),
     count: vi.fn().mockResolvedValue(0),
     create: vi.fn((data: object) => ({ ...data })),
     insert: vi.fn().mockResolvedValue({}),
     update: vi.fn().mockResolvedValue({ affected: 1 }),
-    softDelete: vi.fn().mockResolvedValue({ affected: 0 }),
+    softDelete: vi.fn().mockResolvedValue({ affected: 1 }),
+    findOneOrFail: vi.fn().mockResolvedValue({ id: '1' }),
+    manager: {
+      transaction: (fn: (em: object) => unknown) =>
+        fn({ getRepository: () => repo, insert: vi.fn() }),
+    },
   };
   const things = new TenantRepository(
     repo as unknown as Repository<Thing & TenantScopedEntity>,
@@ -73,10 +78,17 @@ describe('TenantRepository', () => {
   });
 
   it('throws NOT_FOUND when no row of the tenant matched', async () => {
-    const { things } = setup();
-    await expect(asTenant(() => things.softDelete('1'))).rejects.toMatchObject({
-      code: 'NOT_FOUND',
-    });
+    const { repo, things } = setup();
+    repo.findOne.mockResolvedValue(null);
+    const notFound = { code: 'NOT_FOUND' };
+    await expect(asTenant(() => things.softDelete('1'))).rejects.toMatchObject(
+      notFound,
+    );
+    await expect(
+      asTenant(() => things.update('1', { name: 'y' })),
+    ).rejects.toMatchObject(notFound);
+    expect(repo.softDelete).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
   });
 
   it('refuses to run without a tenant', async () => {

@@ -46,6 +46,7 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/tenants`  | the `tenants` table and `POST /signup`                                                                                                                                |
 | `src/core/users`    | the `users` table, listing, changing roles and removing users, and `UserPolicy`, the rules for who may manage whom                                                    |
 | `src/core/invites`  | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
+| `src/core/audit`    | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
 | `src/core/tenancy`  | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
 | `src/migrations`    | TypeORM migrations, shared by core and modules                                                                                                                        |
 
@@ -120,13 +121,13 @@ Shared tables with a `tenant_id` column on every tenant-scoped table, filtered i
 
 ```mermaid
 flowchart LR
-  MW["middleware: empty RequestContext per request"] --> Guard["JwtAuth or job: setTenantId()"]
+  MW["middleware: new RequestContext per request"] --> Guard["JwtAuth or job: setTenantId()"]
   Guard --> Service["module service"]
   Service --> Repo["TenantRepository: adds tenant_id to every query"]
   Repo --> PG[(PostgreSQL)]
 ```
 
-- **`RequestContext`** keeps the current tenant in `AsyncLocalStorage`. A middleware gives each request an empty context; whatever learns the tenant calls `setTenantId()`. Jobs use `RequestContext.run({ tenantId }, fn)`. Reading `RequestContext.tenantId` with none set throws, which the client sees as a 500, so a missing tenant never means "all tenants".
+- **`RequestContext`** keeps the current tenant, user and request id in `AsyncLocalStorage`. A middleware gives each request a context with only its request id; whatever learns the tenant calls `setTenantId()`. Jobs use `RequestContext.run({ tenantId }, fn)`. Reading `RequestContext.tenantId` with none set throws, which the client sees as a 500, so a missing tenant never means "all tenants".
 - **`TenantScopedEntity`** extends `AppEntity` with an indexed `tenant_id` and a foreign key to `tenants`.
 - **`TenantRepository`** wraps a TypeORM repository:
 
@@ -137,6 +138,8 @@ flowchart LR
   | `update(id, patch)`        | `WHERE id AND tenant_id AND deleted_at IS NULL`; `id` and `tenantId` are stripped; else `404 NOT_FOUND` |
   | `softDelete(id)`           | same where; else `404 NOT_FOUND`                                                                        |
 
+  Every write also adds an [audit log](#audit-log) entry in the same transaction.
+
   There is no `save()`: TypeORM's `save()` finds rows by id alone, so it could overwrite another tenant's row. There is no query builder yet either, since a later `.where()` would silently drop the tenant condition; it gets decided when reports need it (chunk 12).
 
 - **Modules** register entities with `TenancyModule.forFeature([Entity])` and inject `@InjectTenantRepository(Entity)`. A lint rule stops `src/modules/**` from importing `@nestjs/typeorm` or `Repository`, `DataSource` and `EntityManager` from `typeorm`.
@@ -146,6 +149,8 @@ flowchart LR
 erDiagram
   tenants ||--o{ users : has
   tenants ||--o{ invites : has
+  tenants ||--o{ audit_logs : has
+  users ||--o{ audit_logs : "makes changes"
   users ||--o{ refresh_token_families : "logs in"
   refresh_token_families ||--o{ refresh_tokens : has
   tenants {
@@ -169,6 +174,16 @@ erDiagram
     text token_hash
     timestamptz expires_at
     timestamptz accepted_at
+  }
+  audit_logs {
+    uuid id PK
+    uuid tenant_id FK
+    uuid user_id FK
+    audit_action action
+    text entity
+    uuid entity_id
+    jsonb changes
+    text request_id
   }
   refresh_token_families {
     uuid id PK
@@ -248,8 +263,9 @@ Built on `@nestjs/authorization`. A policy is a class whose methods answer "may 
 | Change a role (manager or staff) | yes   | no      | no    |
 | Remove a staff                   | yes   | yes     | no    |
 | Remove a manager                 | yes   | no      | no    |
+| Read the audit log               | yes   | no      | no    |
 
-The rules are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner, and the owner can't be changed or removed.
+The rules about people are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner, and the owner can't be changed or removed.
 
 ### Users
 
@@ -285,6 +301,39 @@ flowchart LR
 - Inviting the same email again replaces the pending invite, so only the newest token works. That needs the same permission as cancelling the old one.
 - An email that already has an account, in any business, returns 409 `EMAIL_TAKEN`, both when inviting and when accepting.
 - An unknown, used, cancelled or expired token returns 400 `INVITE_INVALID`. Another business's invite is 404.
+
+## Audit log
+
+Who changed what, and when. `TenantRepository` records every insert, update and delete by itself, so a feature has nothing to call.
+
+```mermaid
+flowchart LR
+  Service["any service"] --> Repo["TenantRepository: insert, update, softDelete"]
+  Repo -- "same transaction" --> Row["the changed row"]
+  Repo -- "same transaction" --> Log["audit_logs row"]
+```
+
+`GET /api/v1/audit-logs` returns the latest 50 entries of the business, newest first, to the owner only. `entity`, `entityId` and `userId` narrow it down.
+
+```json
+{
+  "id": "...",
+  "user": { "id": "...", "name": "Ali" },
+  "action": "updated",
+  "entity": "User",
+  "entityId": "...",
+  "changes": { "role": { "from": "staff", "to": "manager" } },
+  "requestId": "...",
+  "createdAt": "2026-12-25T09:30:00.000Z"
+}
+```
+
+- The change and its entry are saved together or not at all.
+- `changes` holds only the fields that changed. A created row has `from: null` everywhere, a deleted one `to: null`. An update that changes nothing adds no entry.
+- Columns marked `select: false` (password and token hashes) are never recorded, so an update of only such a column adds no entry.
+- `user` is null when a background job made the change. Removed users still show by name.
+- Accepting an invite does not go through `TenantRepository`, so it calls `recordChange()` itself, with the new user as the one who did it. Signup, logins and logouts are not recorded.
+- No route or code edits or deletes entries, and they are kept forever.
 
 ## Stock ledger
 

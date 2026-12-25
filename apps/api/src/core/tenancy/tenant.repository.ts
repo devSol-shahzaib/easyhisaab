@@ -1,5 +1,6 @@
 import {
   type DeepPartial,
+  type EntityManager,
   type FindManyOptions,
   type FindOneOptions,
   type FindOptionsWhere,
@@ -7,6 +8,7 @@ import {
   type Repository,
 } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity.js';
+import { recordChange } from '../audit/record-change.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { RequestContext } from './request-context.js';
 import {
@@ -21,6 +23,7 @@ type Patch<T> = Omit<QueryDeepPartialEntity<T>, 'id' | 'tenantId'>;
 /**
  * The only way feature modules reach tenant-scoped tables. Every read and write
  * is limited to the tenant in RequestContext, which throws when there is none.
+ * Every write also adds an audit log entry in the same transaction.
  *
  * There is deliberately no save(): TypeORM's save() looks a row up by id alone,
  * so a client sending another tenant's id would overwrite that row.
@@ -48,7 +51,10 @@ export class TenantRepository<T extends TenantScopedEntity> {
     } as DeepPartial<T>);
     // insert() never updates: an id that already exists fails on the primary key.
     try {
-      await this.repo.insert(entity as QueryDeepPartialEntity<T>);
+      await this.repo.manager.transaction(async (em) => {
+        await this.in(em).insert(entity as QueryDeepPartialEntity<T>);
+        await this.record(em, null, entity);
+      });
     } catch (e) {
       // Also covers a client-sent id that already exists, e.g. an offline record sent twice.
       if (isUniqueViolation(e)) {
@@ -65,18 +71,44 @@ export class TenantRepository<T extends TenantScopedEntity> {
     const changes = { ...patch } as Record<string, unknown>;
     delete changes.id;
     delete changes.tenantId;
-    const result = await this.repo.update(
-      this.ownRow(id),
-      changes as QueryDeepPartialEntity<T>,
-    );
-    if (!result.affected) throw this.notFound();
-    return (await this.findOne({ where: { id } as FindOptionsWhere<T> }))!;
+    return this.repo.manager.transaction(async (em) => {
+      const before = await this.lock(em, id);
+      const repo = this.in(em);
+      await repo.update(this.ownRow(id), changes as QueryDeepPartialEntity<T>);
+      const after = await repo.findOneOrFail({ where: this.ownRow(id) });
+      await this.record(em, before, after);
+      return after;
+    });
   }
 
   /** Soft-deletes the current tenant's row; NOT_FOUND for any other row. */
   async softDelete(id: string): Promise<void> {
-    const result = await this.repo.softDelete(this.ownRow(id));
-    if (!result.affected) throw this.notFound();
+    await this.repo.manager.transaction(async (em) => {
+      const before = await this.lock(em, id);
+      await this.in(em).softDelete(this.ownRow(id));
+      await this.record(em, before, null);
+    });
+  }
+
+  /** This repository, inside the transaction. */
+  private in(em: EntityManager) {
+    return em.getRepository<T>(this.repo.target);
+  }
+
+  /** Reads the row as it is before a write, and holds it so no other write gets in between. */
+  private async lock(em: EntityManager, id: string): Promise<T> {
+    const row = await this.in(em).findOne({
+      where: this.ownRow(id),
+      // Not pessimistic_write: audit entries point at users, so two users
+      // changing each other at the same time would deadlock.
+      lock: { mode: 'for_no_key_update' },
+    });
+    if (!row) throw new EntityNotFoundException(this.repo.metadata.name);
+    return row;
+  }
+
+  private record(em: EntityManager, before: T | null, after: T | null) {
+    return recordChange(em, this.repo.metadata, { before, after });
   }
 
   private scoped(where: Where<T>): Where<T> {
@@ -94,9 +126,5 @@ export class TenantRepository<T extends TenantScopedEntity> {
       tenantId: RequestContext.tenantId,
       deletedAt: IsNull(),
     } as FindOptionsWhere<T>;
-  }
-
-  private notFound() {
-    return new EntityNotFoundException(this.repo.metadata.name);
   }
 }

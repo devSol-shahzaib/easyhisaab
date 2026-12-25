@@ -4,6 +4,7 @@ import { AuthorizationService } from '@nestjs/authorization';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, IsNull, MoreThan, type Repository } from 'typeorm';
+import { recordChange } from '../audit/record-change.js';
 import { isUniqueViolation } from '../database/errors.js';
 import { EntityNotFoundException } from '../tenancy/tenancy.errors.js';
 import { InjectTenantRepository } from '../tenancy/tenancy.module.js';
@@ -102,9 +103,17 @@ export class InvitesService {
         const { tenantId, email, role } = await em.findOneByOrFail(Invite, {
           tokenHash,
         });
-        return em.save(
+        const user = await em.save(
           em.create(User, { tenantId, email, role, name, passwordHash }),
         );
+        // Nobody is signed in here, so the new user counts as the one who did it.
+        await recordChange(
+          em,
+          this.users.metadata,
+          { before: null, after: user },
+          user.id,
+        );
+        return user;
       });
     } catch (e) {
       // They signed up on their own after being invited.

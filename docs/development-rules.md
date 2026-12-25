@@ -33,6 +33,8 @@ How work is planned, written, tested and shipped in this repo.
 - Columns are snake_case in the database and camelCase in TypeScript (`SnakeNamingStrategy`). Raw SQL uses `tenant_id`, not `"tenantId"`.
 - Each entity is registered with `TypeOrmModule.forFeature()` in its own module and its file ends in `.entity.ts`.
 - Tenant-scoped tables extend `TenantScopedEntity`, and modules reach them only through `TenantRepository` (`TenancyModule.forFeature()` + `@InjectTenantRepository()`). A lint rule enforces this for `src/modules`. Never filter by tenant by hand.
+- `TenantRepository` writes the audit log. Core code that changes a tenant's row without it calls `recordChange()` in the same transaction.
+- Columns that hold secrets, such as hashes, are marked `select: false`. That keeps them out of normal reads and out of the audit log.
 - A link between two tenant-scoped tables uses a composite foreign key, `(tenant_id, category_id)` → `categories (tenant_id, id)`, so a row can never point at another tenant's data.
 - Raw SQL in a module must filter on `tenant_id`; reviewers check it until row-level security is added.
 - Money is an integer in the smallest unit (paisa) stored as `bigint`. Each tenant has one currency, PKR by default.

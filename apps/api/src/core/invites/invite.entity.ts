@@ -16,7 +16,8 @@ export class Invite extends TenantScopedEntity {
   role: Role;
 
   /** SHA-256 of the token. The token itself is shown once, to whoever sent the invite. */
-  @Column('text', { unique: true })
+  // Left out of normal selects, which also keeps it out of the audit log.
+  @Column('text', { unique: true, select: false })
   tokenHash: string;
 
   @Column('timestamptz')

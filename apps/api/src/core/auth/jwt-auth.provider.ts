@@ -29,6 +29,7 @@ export class JwtAuth extends JwtBearerProvider<User> {
     const user = await this.users.findOneBy({ id: sub });
     if (!user) return null;
     RequestContext.setTenantId(user.tenantId);
+    RequestContext.setUserId(user.id);
     this.logger.assign({ userId: user.id, tenantId: user.tenantId });
     return user;
   }

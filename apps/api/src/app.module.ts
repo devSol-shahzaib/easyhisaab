@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
+import { AuditModule } from './core/audit/audit.module.js';
 import { AuthModule } from './core/auth/auth.module.js';
 import { type Env, validateEnv } from './core/config/env.js';
 import { DatabaseModule } from './core/database/database.module.js';
@@ -27,6 +28,7 @@ import { TenantsModule } from './core/tenants/tenants.module.js';
     HealthModule,
     TenantsModule,
     InvitesModule,
+    AuditModule,
   ],
 })
 export class AppModule {}

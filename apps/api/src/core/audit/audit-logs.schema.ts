@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { isoDateSchema } from '../http/iso-date.schema.js';
+import { pageQuerySchema } from '../http/pagination.js';
 import { auditActions } from './audit-log.entity.js';
 
-export const auditLogQuerySchema = z.object({
+export const auditLogQuerySchema = pageQuerySchema.extend({
   entity: z
     .string()
     .max(100)

@@ -39,7 +39,7 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/app.setup.ts`  | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
 | `src/core/config`   | Zod env schema, validated at startup                                                                                                                                  |
 | `src/core/logging`  | pino request logging and request ids                                                                                                                                  |
-| `src/core/http`     | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`                                                                  |
+| `src/core/http`     | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`, paging (`Page`, `@ApiPage()`)                                   |
 | `src/core/database` | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
 | `src/core/auth`     | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
 | `src/core/health`   | Terminus liveness and readiness checks                                                                                                                                |
@@ -74,7 +74,7 @@ flowchart LR
 4. The auth guard requires a valid access token unless the route is `@Public()`, and sets the current tenant.
 5. The authorization guard checks the route's `@Can()` rule. A route that declares none is refused.
 6. The validation pipe checks any parameter declared with `{ schema }`.
-7. The interceptor wraps the handler's return value in `{ data }`, unless the handler is marked `@RawResponse()`.
+7. The interceptor wraps the handler's return value in `{ data }`, or `{ data, meta }` for a `Page`, unless the handler is marked `@RawResponse()`.
 8. Anything thrown ends in `ExceptionsFilter`, which writes `{ error: { code, message, details? } }` and logs 5xx errors.
 
 ## Configuration
@@ -105,6 +105,19 @@ flowchart LR
 - `databaseOptions()` holds the settings both the app and the migration CLI use: the URL, the snake_case naming strategy and error-only SQL logging.
 - The app finds entities through `forFeature()` registrations. The CLI finds them by globbing `dist/**/*.entity.js`, and migrations from `dist/migrations`.
 - `AppEntity` gives every table `id` (UUIDv7, `DEFAULT uuidv7()`), `created_at`, `updated_at` and `deleted_at`, all timestamps with time zone.
+
+## Pagination
+
+Every list takes `?limit=` (1 to 100, default 50) and `?cursor=`, and answers:
+
+```json
+{ "data": [], "meta": { "nextCursor": "01a2ac22-1afc-7ec9-a189-7876994c9686" } }
+```
+
+- The client sends `nextCursor` back as `cursor` to get the next page, with the same filters. It is null on the last page.
+- The cursor is the id of the last row. Ids are UUIDv7, so id order is creation order, and rows added while someone reads never repeat or push out others.
+- `TenantRepository.findPage()` does the work. It reads one row more than the limit to know whether another page follows.
+- There is no total count, since counting a large table is slow.
 
 ## Health
 
@@ -139,6 +152,8 @@ flowchart LR
   | `softDelete(id)`           | same where; else `404 NOT_FOUND`                                                                        |
 
   Every write also adds an [audit log](#audit-log) entry in the same transaction.
+
+  `findPage` reads one page of a list the same way as `find`, see [Pagination](#pagination).
 
   There is no `save()`: TypeORM's `save()` finds rows by id alone, so it could overwrite another tenant's row. There is no query builder yet either, since a later `.where()` would silently drop the tenant condition; it gets decided when reports need it (chunk 12).
 
@@ -271,7 +286,7 @@ The rules about people are in `UserPolicy` (`src/core/users/user.policy.ts`). Ea
 
 | Route                      | Returns                                                              |
 | -------------------------- | -------------------------------------------------------------------- |
-| `GET /api/v1/users`        | everyone in the business, oldest first                               |
+| `GET /api/v1/users`        | everyone in the business, oldest first, [paged](#pagination)         |
 | `PATCH /api/v1/users/:id`  | the user with their new role. Body: `{ role }`, `manager` or `staff` |
 | `DELETE /api/v1/users/:id` | 204; the user is locked out                                          |
 
@@ -289,12 +304,12 @@ flowchart LR
   Accept --> User["new user, can log in"]
 ```
 
-| Route                         | Returns                                                |
-| ----------------------------- | ------------------------------------------------------ |
-| `POST /api/v1/invites`        | `{ id, email, role, expiresAt, token }` (201)          |
-| `GET /api/v1/invites`         | the invites that can still be accepted, without tokens |
-| `DELETE /api/v1/invites/:id`  | 204; the token stops working                           |
-| `POST /api/v1/invites/accept` | the new user (201). Public, and signs nobody in        |
+| Route                         | Returns                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `POST /api/v1/invites`        | `{ id, email, role, expiresAt, token }` (201)                                              |
+| `GET /api/v1/invites`         | the invites that can still be accepted, newest first, without tokens, [paged](#pagination) |
+| `DELETE /api/v1/invites/:id`  | 204; the token stops working                                                               |
+| `POST /api/v1/invites/accept` | the new user (201). Public, and signs nobody in                                            |
 
 - No email is sent. The token is in the create response only and is stored as a SHA-256 hash.
 - An invite lasts 7 days and works once. The business, email and role come from the invite, never from the person accepting it.
@@ -313,7 +328,7 @@ flowchart LR
   Repo -- "same transaction" --> Log["audit_logs row"]
 ```
 
-`GET /api/v1/audit-logs` returns the latest 50 entries of the business, newest first, to the owner only. `entity`, `entityId` and `userId` narrow it down.
+`GET /api/v1/audit-logs` lists the entries of the business, newest first and [paged](#pagination), to the owner only. `entity`, `entityId` and `userId` narrow it down.
 
 ```json
 {

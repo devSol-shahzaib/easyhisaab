@@ -1,8 +1,7 @@
 import { Can } from '@nestjs/authorization';
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { z } from 'zod';
-import { ApiData } from '../http/api-data.decorator.js';
+import { ApiPage } from '../http/pagination.js';
 import { AuditLogPolicy } from './audit-log.policy.js';
 import {
   type AuditLogQuery,
@@ -16,11 +15,11 @@ import { AuditLogsService } from './audit-logs.service.js';
 export class AuditLogsController {
   constructor(private readonly logs: AuditLogsService) {}
 
-  /** Who changed what in the business: the latest 50 changes, newest first. Owner only. */
+  /** Who changed what in the business: newest change first. Owner only. */
   @Can(AuditLogPolicy, 'read')
   @Get()
-  @ApiData(z.array(auditLogSchema))
+  @ApiPage(auditLogSchema)
   async list(@Query({ schema: auditLogQuerySchema }) query: AuditLogQuery) {
-    return z.array(auditLogSchema).parse(await this.logs.list(query));
+    return (await this.logs.list(query)).parse(auditLogSchema);
   }
 }

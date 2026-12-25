@@ -9,11 +9,17 @@ import {
   HttpStatus,
   Param,
   Patch,
+  Query,
 } from '@nestjs/common';
 import { ApiNoContentResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { userSchema } from '../auth/auth.schema.js';
 import { ApiData } from '../http/api-data.decorator.js';
+import {
+  ApiPage,
+  type PageQuery,
+  pageQuerySchema,
+} from '../http/pagination.js';
 import type { User } from './user.entity.js';
 import { UserPolicy } from './user.policy.js';
 import { type ChangeRoleInput, changeRoleSchema } from './users.schema.js';
@@ -28,9 +34,9 @@ export class UsersController {
 
   /** Everyone in the business, oldest first. */
   @Get()
-  @ApiData(z.array(userSchema))
-  async list() {
-    return z.array(userSchema).parse(await this.users.list());
+  @ApiPage(userSchema)
+  async list(@Query({ schema: pageQuerySchema }) query: PageQuery) {
+    return (await this.users.list(query)).parse(userSchema);
   }
 
   /** Makes a staff member a manager, or the other way round. Owner only. */

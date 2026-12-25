@@ -11,16 +11,17 @@ export class AuditLogsService {
     private readonly logs: TenantRepository<AuditLog>,
   ) {}
 
-  list(filters: AuditLogQuery) {
-    return this.logs.find({
-      // Passed whole: TypeORM throws on a filter that is present but undefined.
-      where: filters,
-      relations: { user: true },
-      // Removed users still show by name.
-      withDeleted: true,
-      order: { id: 'DESC' },
-      // shortcut: only the latest 50 can be read, until lists get cursor pagination.
-      take: 50,
-    });
+  list({ cursor, limit, ...filters }: AuditLogQuery) {
+    return this.logs.findPage(
+      { cursor, limit },
+      {
+        // Passed whole: TypeORM throws on a filter that is present but undefined.
+        where: filters,
+        relations: { user: true },
+        // Removed users still show by name.
+        withDeleted: true,
+        order: 'DESC',
+      },
+    );
   }
 }

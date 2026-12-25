@@ -78,8 +78,8 @@ docker-compose.yml
    4. Auth: login, JWT, refresh rotation, logout
    5. Users and roles: invites, role policies with `@Can()`, `@CurrentUser()`
    6. Audit log
-   7. API plumbing: rate limiting, idempotency keys, cursor pagination
-   8. Categories and products
+   7. API plumbing: cursor pagination, rate limiting
+   8. Categories and products, with idempotency keys (creating a product is the first route that needs them)
    9. Suppliers
    10. Stock movements with transaction-safe stock-out
    11. Jobs: low-stock alerts, daily stock summary

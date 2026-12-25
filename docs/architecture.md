@@ -132,7 +132,7 @@ Every list takes `?limit=` (1 to 100, default 50) and `?cursor=`, and answers:
 | `POST /auth/login`, `POST /invites/accept` | 10                |
 | `POST /signup`                             | 5                 |
 | Health checks                              | no limit          |
-| Every other route                          | 300               |
+| Every other route                          | 20                |
 
 - Over the limit, the route answers 429 `TOO_MANY_REQUESTS` to that address for one minute. The `Retry-After` header holds the seconds left.
 - Other responses carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`.

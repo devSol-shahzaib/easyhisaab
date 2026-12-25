@@ -27,7 +27,7 @@ import { TenantsModule } from './core/tenants/tenants.module.js';
     // Each route counts requests per IP address. Routes that check a password or token set a lower limit with @Throttle().
     // shortcut: counts live in memory, move them to Redis when more than one copy of the api runs.
     ThrottlerModule.forRoot({
-      throttlers: [{ limit: 300, ttl: minutes(1) }],
+      throttlers: [{ limit: 20, ttl: minutes(1) }],
       errorMessage: 'Too many requests, try again later',
     }),
     RequestContextModule,

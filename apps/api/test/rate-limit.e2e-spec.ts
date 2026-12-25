@@ -42,12 +42,10 @@ describe('rate limits (e2e)', () => {
     await post('/auth/login').expect(400);
   });
 
-  it('gives other routes 300, and counts requests without a token', async () => {
-    const res = await request(app.getHttpServer())
-      .get('/api/v1/auth/me')
-      .expect(401);
-    expect(res.headers['x-ratelimit-limit']).toBe('300');
-    expect(res.headers['x-ratelimit-remaining']).toBe('299');
+  it('gives other routes 20, and counts requests without a token', async () => {
+    const me = () => request(app.getHttpServer()).get('/api/v1/auth/me');
+    for (let i = 0; i < 20; i++) await me().expect(401);
+    await me().expect(429);
   });
 
   it('never limits health checks', async () => {

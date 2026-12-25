@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, Index, Unique } from 'typeorm';
 import { TenantScopedEntity } from '../tenancy/tenant-scoped.entity.js';
 
 export const roles = ['owner', 'manager', 'staff'] as const;
@@ -11,6 +11,8 @@ export type Role = (typeof roles)[number];
   unique: true,
   where: 'deleted_at IS NULL',
 })
+// Lets other tables point at a user of their own tenant only.
+@Unique(['tenantId', 'id'])
 // Tenant-scoped, but login has to find a user before the tenant is known,
 // so core reads this table with a plain repository.
 export class User extends TenantScopedEntity {

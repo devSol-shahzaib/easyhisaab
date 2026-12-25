@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { emailSchema } from '../auth/auth.schema.js';
+import { isoDateSchema } from '../http/iso-date.schema.js';
 import { signupSchema } from '../tenants/signup.schema.js';
 
 export const createInviteSchema = z.object({
@@ -11,10 +12,7 @@ export type CreateInviteInput = z.infer<typeof createInviteSchema>;
 export const inviteSchema = createInviteSchema.extend({
   id: z.uuid(),
   email: z.email(),
-  expiresAt: z
-    .date()
-    .transform((d) => d.toISOString())
-    .pipe(z.iso.datetime()),
+  expiresAt: isoDateSchema,
 });
 
 export const createdInviteSchema = inviteSchema.extend({

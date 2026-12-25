@@ -71,6 +71,34 @@ describe('auth (e2e)', () => {
     await me(signedUp.accessToken).expect(200);
   });
 
+  it.each(['known@alitraders.pk', 'unknown@alitraders.pk'])(
+    'refuses %s after 10 failed logins, even with the right password',
+    async (email) => {
+      if (email.startsWith('known'))
+        await request(app.getHttpServer())
+          .post('/api/v1/signup')
+          .send({ ...owner, email })
+          .expect(201);
+
+      // All at once: none may slip past the count while another is being checked.
+      const guesses = await Promise.all(
+        Array.from({ length: 12 }, () => login({ email, password: 'nope' })),
+      );
+      expect(guesses.filter((res) => res.status === 401)).toHaveLength(10);
+
+      const res = await login({
+        email: email.toUpperCase(),
+        password: owner.password,
+      }).expect(429);
+      expect(res.body.error).toEqual({
+        code: 'TOO_MANY_LOGINS',
+        message: 'Too many failed logins for this email, try again later',
+        details: { retryAfterSeconds: expect.any(Number) },
+      });
+      await login({ email: owner.email, password: owner.password }).expect(200);
+    },
+  );
+
   it('gives the same answer for a wrong password and an unknown email', async () => {
     const wrong = await login({ email: owner.email, password: 'nope' });
     const unknown = await login({ email: 'x@example.com', password: 'nope' });

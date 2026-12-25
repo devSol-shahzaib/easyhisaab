@@ -19,6 +19,7 @@ import {
   userSchema,
   type WithRefreshToken,
 } from './auth.schema.js';
+import { LoginAttempts } from './login-attempts.js';
 
 @Injectable()
 export class AuthService {
@@ -26,12 +27,14 @@ export class AuthService {
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly hasher: PasswordHasher,
     private readonly tokens: TokenService,
+    private readonly attempts: LoginAttempts,
   ) {}
 
   async login({
     email,
     password,
   }: LoginInput): Promise<WithRefreshToken<LoginResult>> {
+    this.attempts.start(email);
     const user = await this.users.findOne({
       where: { email },
       select: {
@@ -47,6 +50,7 @@ export class AuthService {
     if (!user || !valid) {
       throw new InvalidCredentialsException();
     }
+    this.attempts.succeed(email);
     return {
       ...(await this.tokens.issue(user.id)),
       user: userSchema.parse(user),

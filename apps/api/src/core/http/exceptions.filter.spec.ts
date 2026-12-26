@@ -1,4 +1,5 @@
 import {
+  HttpException,
   HttpStatus,
   NotFoundException,
   UnauthorizedException,
@@ -35,6 +36,17 @@ describe('toErrorResponse', () => {
         body: { error: { code: 'NOT_FOUND', message: 'Product not found' } },
       },
     );
+  });
+
+  it('keeps the code a package put in its HttpException', () => {
+    const e = new HttpException(
+      { code: 'IDEMPOTENCY_KEY_REUSED', message: 'Key already used' },
+      422,
+    );
+    expect(toErrorResponse(e).body.error).toEqual({
+      code: 'IDEMPOTENCY_KEY_REUSED',
+      message: 'Key already used',
+    });
   });
 
   it('calls a 401 UNAUTHENTICATED', () => {

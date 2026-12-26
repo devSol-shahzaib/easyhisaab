@@ -8,6 +8,7 @@ import { AuthModule } from './core/auth/auth.module.js';
 import { type Env, validateEnv } from './core/config/env.js';
 import { DatabaseModule } from './core/database/database.module.js';
 import { HealthModule } from './core/health/health.module.js';
+import { IdempotencyModule } from './core/idempotency/idempotency.module.js';
 import { InvitesModule } from './core/invites/invites.module.js';
 import { loggerConfig } from './core/logging/logger.config.js';
 import { RequestContextModule } from './core/tenancy/request-context.js';
@@ -33,6 +34,8 @@ import { CatalogModule } from './modules/catalog/catalog.module.js';
     }),
     RequestContextModule,
     DatabaseModule,
+    // Before auth, so its interceptor is the outermost one, as the package asks for.
+    IdempotencyModule,
     AuthModule,
     HealthModule,
     TenantsModule,

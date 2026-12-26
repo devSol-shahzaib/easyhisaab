@@ -19,6 +19,7 @@ import {
   type NamePageQuery,
   namePageQuerySchema,
 } from '../../core/http/pagination.js';
+import { IdempotentCreate } from '../../core/idempotency/idempotent-create.decorator.js';
 import { CatalogPolicy } from './catalog.policy.js';
 import {
   categorySchema,
@@ -44,6 +45,7 @@ export class CategoriesController {
   }
 
   /** Adds a category. Names are unique, ignoring upper and lower case. */
+  @IdempotentCreate()
   @Post()
   @ApiData(categorySchema, HttpStatus.CREATED)
   async create(

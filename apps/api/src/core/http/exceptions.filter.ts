@@ -29,6 +29,14 @@ function isExposedHttpError(e: unknown): e is ExposedHttpError {
   );
 }
 
+/** Some packages, such as `@nestjs/idempotency`, put a code of their own in the response. */
+function ownCode(e: unknown): string | undefined {
+  if (!(e instanceof HttpException)) return undefined;
+  const response = e.getResponse() as string | { code?: unknown };
+  if (typeof response === 'string') return undefined;
+  return typeof response.code === 'string' ? response.code : undefined;
+}
+
 export function toErrorResponse(exception: unknown): {
   status: number;
   body: ErrorBody;
@@ -47,9 +55,10 @@ export function toErrorResponse(exception: unknown): {
         : exception.status;
     // HTTP calls a 401 "Unauthorized", but it means nobody is signed in.
     const code =
-      status === 401
+      ownCode(exception) ??
+      (status === 401
         ? 'UNAUTHENTICATED'
-        : ((HttpStatus[status] as string | undefined) ?? 'HTTP_ERROR');
+        : (HttpStatus[status] ?? 'HTTP_ERROR'));
     return { status, body: { error: { code, message: exception.message } } };
   }
   // Anything else is a bug: never leak its message or stack to the client.

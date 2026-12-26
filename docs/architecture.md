@@ -33,23 +33,24 @@ apps/api/src
 
 Core never imports from `modules/`. This keeps the core easy to lift into another product. A lint rule in `apps/api/eslint.config.mjs` enforces it.
 
-| Path                  | What it does                                                                                                                                                          |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`         | creates the app, switches to the pino logger, listens on `PORT`                                                                                                       |
-| `src/app.setup.ts`    | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
-| `src/core/config`     | Zod env schema, validated at startup                                                                                                                                  |
-| `src/core/logging`    | pino request logging and request ids                                                                                                                                  |
-| `src/core/http`       | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`, paging (`Page`, `@ApiPage()`)                                   |
-| `src/core/database`   | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
-| `src/core/auth`       | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
-| `src/core/health`     | Terminus liveness and readiness checks                                                                                                                                |
-| `src/core/tenants`    | the `tenants` table and `POST /signup`                                                                                                                                |
-| `src/core/users`      | the `users` table, listing, changing roles and removing users, and `UserPolicy`, the rules for who may manage whom                                                    |
-| `src/core/invites`    | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
-| `src/core/audit`      | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
-| `src/core/tenancy`    | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
-| `src/modules/catalog` | categories and products                                                                                                                                               |
-| `src/migrations`      | TypeORM migrations, shared by core and modules                                                                                                                        |
+| Path                   | What it does                                                                                                                                                          |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`          | creates the app, switches to the pino logger, listens on `PORT`                                                                                                       |
+| `src/app.setup.ts`     | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
+| `src/core/config`      | Zod env schema, validated at startup                                                                                                                                  |
+| `src/core/logging`     | pino request logging and request ids                                                                                                                                  |
+| `src/core/http`        | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`, paging (`Page`, `@ApiPage()`)                                   |
+| `src/core/database`    | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
+| `src/core/auth`        | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
+| `src/core/health`      | Terminus liveness and readiness checks                                                                                                                                |
+| `src/core/tenants`     | the `tenants` table and `POST /signup`                                                                                                                                |
+| `src/core/users`       | the `users` table, listing, changing roles and removing users, and `UserPolicy`, the rules for who may manage whom                                                    |
+| `src/core/invites`     | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
+| `src/core/audit`       | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
+| `src/core/idempotency` | the `idempotency_keys` table and `@IdempotentCreate()`                                                                                                                |
+| `src/core/tenancy`     | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
+| `src/modules/catalog`  | categories and products                                                                                                                                               |
+| `src/migrations`       | TypeORM migrations, shared by core and modules                                                                                                                        |
 
 ## Request lifecycle
 
@@ -142,6 +143,32 @@ Every list takes `?limit=` (1 to 100, default 50) and `?cursor=`, and answers:
 - Login also has a limit per email, see [Failed logins](#failed-logins).
 - Counts live in memory: a restart clears them, and each copy of the api would count on its own. They move to Redis when a second copy runs.
 - `TRUST_PROXY` must match the number of proxies in front of the api, the web app's server included. Too low and everyone behind a proxy shares one limit; too high and a client can fake its address with `X-Forwarded-For`.
+
+## Idempotency keys
+
+A client that gets no answer, for example because the connection dropped, can't know whether its request worked. With an `Idempotency-Key` header it can send the request again and never create the same thing twice. Built on `@nestjs/idempotency`.
+
+```mermaid
+flowchart LR
+  Req["POST with a key"] --> Seen{"key seen before?"}
+  Seen -- no --> Run["run it, save the answer"]
+  Seen -- "yes, finished" --> Same["send the first answer again"]
+  Seen -- "yes, still running" --> Wait["409, try again in a second"]
+```
+
+- `POST /categories` and `POST /products` accept it. It is optional: without it, they work as usual.
+- The client makes a new key, such as a UUID, for each thing it creates, and sends the same one when it retries. Keys last 24 hours and belong to one user.
+- A repeated answer has the header `Idempotent-Replayed: true`. Nothing runs again, so there is no second audit log entry.
+- Only successes are kept. After an error the same key can be used again, with a corrected body too.
+- `PostgresIdempotencyStore` keeps the keys in `idempotency_keys`. Expired ones are deleted whenever a key is used.
+- If the api stops in the middle of a request, its key is free again after a minute. When the row was already saved, the retry gets an error such as `SKU_TAKEN` instead of the first answer.
+- Signup and invites don't accept a key, because their answers hold tokens that must not be stored.
+
+| Error                         | When                                                                  |
+| ----------------------------- | --------------------------------------------------------------------- |
+| 409 `IDEMPOTENCY_KEY_IN_USE`  | the first request is still running; `Retry-After` says when to retry  |
+| 422 `IDEMPOTENCY_KEY_REUSED`  | the key was already used for a different request                      |
+| 400 `IDEMPOTENCY_KEY_INVALID` | the key is longer than 255 characters or has characters outside ASCII |
 
 ## Health
 

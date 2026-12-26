@@ -17,6 +17,7 @@ import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { ApiData } from '../../core/http/api-data.decorator.js';
 import { ApiPage } from '../../core/http/pagination.js';
+import { IdempotentCreate } from '../../core/idempotency/idempotent-create.decorator.js';
 import type { User } from '../../core/users/user.entity.js';
 import { CatalogPolicy } from './catalog.policy.js';
 import {
@@ -65,6 +66,7 @@ export class ProductsController {
   }
 
   /** Adds a product. The SKU, and the barcode if it has one, must be unique in the business. */
+  @IdempotentCreate()
   @Post()
   @ApiData(productSchema, HttpStatus.CREATED)
   async create(

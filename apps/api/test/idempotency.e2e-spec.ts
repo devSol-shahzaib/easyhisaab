@@ -148,6 +148,7 @@ describe('idempotency (e2e)', () => {
     expect(withKey.sort()).toEqual([
       'post /api/v1/categories',
       'post /api/v1/products',
+      'post /api/v1/suppliers',
     ]);
   });
 });

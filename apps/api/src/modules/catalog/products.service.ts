@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ILike } from 'typeorm';
+import { contains } from '../../core/database/contains.js';
 import { isUniqueViolation } from '../../core/database/errors.js';
 import { EntityNotFoundException } from '../../core/tenancy/tenancy.errors.js';
 import { InjectTenantRepository } from '../../core/tenancy/tenancy.module.js';
@@ -33,14 +33,12 @@ export class ProductsService {
   ) {}
 
   list({ cursor, limit, search, ...filters }: ProductQuery) {
-    // % and _ are wildcards in LIKE, but here they are what the user typed.
-    const like = search && ILike(`%${search.replace(/[\\%_]/g, '\\$&')}%`);
     return this.products.findPageByName(
       { cursor, limit },
-      like
+      search
         ? [
-            { ...filters, name: like },
-            { ...filters, sku: like },
+            { ...filters, name: contains(search) },
+            { ...filters, sku: contains(search) },
           ]
         : filters,
     );

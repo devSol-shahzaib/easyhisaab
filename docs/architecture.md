@@ -33,24 +33,25 @@ apps/api/src
 
 Core never imports from `modules/`. This keeps the core easy to lift into another product. A lint rule in `apps/api/eslint.config.mjs` enforces it.
 
-| Path                   | What it does                                                                                                                                                          |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`          | creates the app, switches to the pino logger, listens on `PORT`                                                                                                       |
-| `src/app.setup.ts`     | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
-| `src/core/config`      | Zod env schema, validated at startup                                                                                                                                  |
-| `src/core/logging`     | pino request logging and request ids                                                                                                                                  |
-| `src/core/http`        | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`, paging (`Page`, `@ApiPage()`)                                   |
-| `src/core/database`    | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
-| `src/core/auth`        | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
-| `src/core/health`      | Terminus liveness and readiness checks                                                                                                                                |
-| `src/core/tenants`     | the `tenants` table and `POST /signup`                                                                                                                                |
-| `src/core/users`       | the `users` table, listing, changing roles and removing users, and `UserPolicy`, the rules for who may manage whom                                                    |
-| `src/core/invites`     | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
-| `src/core/audit`       | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
-| `src/core/idempotency` | the `idempotency_keys` table and `@IdempotentCreate()`                                                                                                                |
-| `src/core/tenancy`     | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
-| `src/modules/catalog`  | categories and products                                                                                                                                               |
-| `src/migrations`       | TypeORM migrations, shared by core and modules                                                                                                                        |
+| Path                    | What it does                                                                                                                                                          |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`           | creates the app, switches to the pino logger, listens on `PORT`                                                                                                       |
+| `src/app.setup.ts`      | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
+| `src/core/config`       | Zod env schema, validated at startup                                                                                                                                  |
+| `src/core/logging`      | pino request logging and request ids                                                                                                                                  |
+| `src/core/http`         | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`, paging (`Page`, `@ApiPage()`)                                   |
+| `src/core/database`     | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
+| `src/core/auth`         | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
+| `src/core/health`       | Terminus liveness and readiness checks                                                                                                                                |
+| `src/core/tenants`      | the `tenants` table and `POST /signup`                                                                                                                                |
+| `src/core/users`        | the `users` table, listing, changing roles and removing users, and `UserPolicy`, the rules for who may manage whom                                                    |
+| `src/core/invites`      | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
+| `src/core/audit`        | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
+| `src/core/idempotency`  | the `idempotency_keys` table and `@IdempotentCreate()`                                                                                                                |
+| `src/core/tenancy`      | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
+| `src/modules/catalog`   | categories and products                                                                                                                                               |
+| `src/modules/suppliers` | suppliers                                                                                                                                                             |
+| `src/migrations`        | TypeORM migrations, shared by core and modules                                                                                                                        |
 
 ## Request lifecycle
 
@@ -156,7 +157,7 @@ flowchart LR
   Seen -- "yes, still running" --> Wait["409, try again in a second"]
 ```
 
-- `POST /categories` and `POST /products` accept it. It is optional: without it, they work as usual.
+- `POST /categories`, `POST /products` and `POST /suppliers` accept it. It is optional: without it, they work as usual.
 - The client makes a new key, such as a UUID, for each thing it creates, and sends the same one when it retries. Keys last 24 hours and belong to one user.
 - A repeated answer has the header `Idempotent-Replayed: true`. Nothing runs again, so there is no second audit log entry.
 - Only successes are kept. After an error the same key can be used again, with a corrected body too.
@@ -342,6 +343,7 @@ Built on `@nestjs/authorization`. A policy is a class whose methods answer "may 
 | See categories and products      | yes   | yes     | yes   |
 | See cost prices                  | yes   | yes     | no    |
 | Add, change, delete either       | yes   | yes     | no    |
+| See and manage suppliers         | yes   | yes     | no    |
 
 The rules about people are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner, and the owner can't be changed or removed.
 
@@ -453,6 +455,22 @@ flowchart LR
 - `?search=` finds part of the name or SKU, `?barcode=` an exact barcode, `?categoryId=` one category. They can be combined.
 - Prices and quantities are plain JSON numbers. Postgres sends `bigint` and `numeric` as strings, and `numberTransformer` turns them back.
 - There is no stock field: stock comes from the [stock ledger](#stock-ledger).
+
+## Suppliers
+
+`src/modules/suppliers` holds who the business buys from. Only owners and managers see it (`SupplierPolicy`), since suppliers are as private as cost prices.
+
+| Route                          | Returns                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `GET /api/v1/suppliers`        | suppliers sorted by name, [paged](#pagination). `?search=` finds part of the name or phone     |
+| `GET /api/v1/suppliers/:id`    | one supplier                                                                                   |
+| `POST /api/v1/suppliers`       | the new supplier (201). Body: `{ name, phone?, email?, address?, notes?, id? }`                |
+| `PATCH /api/v1/suppliers/:id`  | the changed supplier. Only the fields sent are changed; `null` clears any of them but the name |
+| `DELETE /api/v1/suppliers/:id` | 204. A soft delete that frees the name                                                         |
+
+- A name is unique within the business, ignoring upper and lower case; a taken one is 409 `SUPPLIER_NAME_TAKEN`.
+- The phone number is kept as typed, so a search has to match its spaces and dashes too.
+- A supplier is not linked to products. Purchases will show who supplied what.
 
 ## Stock ledger
 

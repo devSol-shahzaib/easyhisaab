@@ -62,7 +62,8 @@ pnpm migration:revert                                   # undo the last one
 - Every route needs an access token unless it is marked `@Public()` (from `@nestjs/authentication`). A public route must not touch tenant data. Read the signed-in user with `@CurrentUser()`.
 - Every route also says who may use it: `@Can(Policy, 'ability')` for a role check, or `@Can.Anyone()` for any signed-in user. A route with neither answers 403. A rule that depends on the body or on a loaded row is checked in the service with `AuthorizationService.authorize()`.
 - Every route is rate limited per IP address. A public route that checks a password or token, or creates an account, sets a lower limit with `@Throttle({ default: { limit } })`.
-- Lists use cursor pagination: extend `pageQuerySchema` for the query, read with `TenantRepository.findPage()` (or `namePageQuerySchema` and `findPageByName()` to sort by name) and document with `@ApiPage(itemSchema)`. Write endpoints accept an idempotency key.
+- Lists use cursor pagination: extend `pageQuerySchema` for the query, read with `TenantRepository.findPage()` (or `namePageQuerySchema` and `findPageByName()` to sort by name) and document with `@ApiPage(itemSchema)`.
+- A `POST` that creates a row is marked `@IdempotentCreate()`, so a client can safely send it again. Leave it off when the answer holds a token, since answers are stored. Updates and deletes don't need it.
 - Request bodies, params and queries are validated with `@Body({ schema })` and friends; failures return `VALIDATION_FAILED` with per-field `details`.
 - Document success responses with `@ApiData(schema)`, or `@ApiData(schema, HttpStatus.CREATED)` for a 201. The error response is added to every operation automatically.
 - Every endpoint is documented in Swagger at `/api/docs` as it is built. Swagger is on in every environment except production.

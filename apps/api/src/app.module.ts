@@ -12,6 +12,7 @@ import { InvitesModule } from './core/invites/invites.module.js';
 import { loggerConfig } from './core/logging/logger.config.js';
 import { RequestContextModule } from './core/tenancy/request-context.js';
 import { TenantsModule } from './core/tenants/tenants.module.js';
+import { CatalogModule } from './modules/catalog/catalog.module.js';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { TenantsModule } from './core/tenants/tenants.module.js';
     TenantsModule,
     InvitesModule,
     AuditModule,
+    CatalogModule,
   ],
   // Runs before the authentication guard, so requests without a valid token count too.
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

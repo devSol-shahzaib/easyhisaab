@@ -13,7 +13,12 @@ import {
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity.js';
 import { recordChange } from '../audit/record-change.js';
 import { isUniqueViolation } from '../database/errors.js';
-import { Page, type PageQuery } from '../http/pagination.js';
+import {
+  encodeNameCursor,
+  type NamePageQuery,
+  Page,
+  type PageQuery,
+} from '../http/pagination.js';
 import { RequestContext } from './request-context.js';
 import {
   EntityExistsException,
@@ -67,6 +72,32 @@ export class TenantRepository<T extends TenantScopedEntity> {
     return new Page(items, rows.length > limit ? items.at(-1)!.id : null);
   }
 
+  /** One page sorted by name. The id decides between rows with the same name. */
+  async findPageByName(
+    this: TenantRepository<T & { name: string }>,
+    { cursor, limit }: NamePageQuery,
+    // The cursor puts its own condition on name and id, so `where` can't use them.
+    where: FindOptionsWhere<T> & { name?: never; id?: never } = {},
+  ): Promise<Page<T>> {
+    const rows = await this.find({
+      where: (cursor
+        ? [
+            { ...where, name: MoreThan(cursor.name) },
+            { ...where, name: cursor.name, id: MoreThan(cursor.id) },
+          ]
+        : where) as FindOptionsWhere<T & { name: string }>,
+      order: { name: 'ASC', id: 'ASC' } as FindOptionsOrder<
+        T & { name: string }
+      >,
+      take: limit + 1,
+    });
+    const items = rows.slice(0, limit);
+    return new Page(
+      items,
+      rows.length > limit ? encodeNameCursor(items.at(-1)!) : null,
+    );
+  }
+
   async count(options: FindManyOptions<T> = {}) {
     return this.repo.count({ ...options, where: this.scoped(options.where) });
   }
@@ -86,7 +117,7 @@ export class TenantRepository<T extends TenantScopedEntity> {
     } catch (e) {
       // Also covers a client-sent id that already exists, e.g. an offline record sent twice.
       if (isUniqueViolation(e)) {
-        throw new EntityExistsException(this.repo.metadata.name);
+        throw new EntityExistsException(this.repo.metadata.name, e);
       }
       throw e;
     }

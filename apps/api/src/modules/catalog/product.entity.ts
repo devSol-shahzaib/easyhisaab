@@ -1,4 +1,4 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Unique } from 'typeorm';
 import { numberTransformer } from '../../core/database/number.transformer.js';
 import { TenantScopedEntity } from '../../core/tenancy/tenant-scoped.entity.js';
 import { Category } from './category.entity.js';
@@ -14,6 +14,11 @@ export const units = [
   'metre',
 ] as const;
 export type Unit = (typeof units)[number];
+
+/** Half a kilo exists, half a piece does not. */
+export const fitsUnit = (quantity: number, unit: Unit) =>
+  Number.isInteger(quantity) ||
+  !(wholeUnits as readonly string[]).includes(unit);
 
 export const PRODUCT_SKU_UNIQUE = 'products_sku_unique';
 export const PRODUCT_BARCODE_UNIQUE = 'products_barcode_unique';
@@ -32,6 +37,8 @@ export const PRODUCT_BARCODE_UNIQUE = 'products_barcode_unique';
 // The list, sorted by name, and the products of one category.
 @Index(['tenantId', 'name', 'id'])
 @Index(['tenantId', 'categoryId'])
+// Lets stock movements point at a product of their own tenant only.
+@Unique(['tenantId', 'id'])
 export class Product extends TenantScopedEntity {
   @Column('citext')
   name: string;

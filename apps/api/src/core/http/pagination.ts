@@ -14,6 +14,33 @@ export const pageQuerySchema = z.object({
 });
 export type PageQuery = z.infer<typeof pageQuerySchema>;
 
+// The name and the id of the last row. Clients pass it back as they got it.
+const nameCursorSchema = z.string().transform((value, ctx) => {
+  try {
+    const json: unknown = JSON.parse(
+      Buffer.from(value, 'base64url').toString(),
+    );
+    const [name, id] = z.tuple([z.string(), z.uuid()]).parse(json);
+    return { name, id };
+  } catch {
+    ctx.addIssue('Must be the `nextCursor` of the previous page');
+    return z.NEVER;
+  }
+});
+
+export const encodeNameCursor = ({ name, id }: { name: string; id: string }) =>
+  Buffer.from(JSON.stringify([name, id])).toString('base64url');
+
+/** Like `pageQuerySchema`, for lists sorted by name. */
+export const namePageQuerySchema = pageQuerySchema.extend({
+  cursor: nameCursorSchema
+    .optional()
+    .describe(
+      '`meta.nextCursor` of the previous page. Leave out for the first',
+    ),
+});
+export type NamePageQuery = z.infer<typeof namePageQuerySchema>;
+
 /** One page of a list. ResponseInterceptor sends it as `{ data, meta: { nextCursor } }`. */
 export class Page<T> {
   constructor(
@@ -35,7 +62,7 @@ export const ApiPage = (item: z.ZodType) =>
     standardSchema: z.object({
       data: z.array(item),
       meta: z.object({
-        nextCursor: z.uuid().nullable().describe('Null on the last page'),
+        nextCursor: z.string().nullable().describe('Null on the last page'),
       }),
     }),
   });

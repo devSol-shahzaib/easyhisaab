@@ -33,22 +33,23 @@ apps/api/src
 
 Core never imports from `modules/`. This keeps the core easy to lift into another product. A lint rule in `apps/api/eslint.config.mjs` enforces it.
 
-| Path                | What it does                                                                                                                                                          |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`       | creates the app, switches to the pino logger, listens on `PORT`                                                                                                       |
-| `src/app.setup.ts`  | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
-| `src/core/config`   | Zod env schema, validated at startup                                                                                                                                  |
-| `src/core/logging`  | pino request logging and request ids                                                                                                                                  |
-| `src/core/http`     | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`, paging (`Page`, `@ApiPage()`)                                   |
-| `src/core/database` | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
-| `src/core/auth`     | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
-| `src/core/health`   | Terminus liveness and readiness checks                                                                                                                                |
-| `src/core/tenants`  | the `tenants` table and `POST /signup`                                                                                                                                |
-| `src/core/users`    | the `users` table, listing, changing roles and removing users, and `UserPolicy`, the rules for who may manage whom                                                    |
-| `src/core/invites`  | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
-| `src/core/audit`    | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
-| `src/core/tenancy`  | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
-| `src/migrations`    | TypeORM migrations, shared by core and modules                                                                                                                        |
+| Path                  | What it does                                                                                                                                                          |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`         | creates the app, switches to the pino logger, listens on `PORT`                                                                                                       |
+| `src/app.setup.ts`    | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
+| `src/core/config`     | Zod env schema, validated at startup                                                                                                                                  |
+| `src/core/logging`    | pino request logging and request ids                                                                                                                                  |
+| `src/core/http`       | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`, paging (`Page`, `@ApiPage()`)                                   |
+| `src/core/database`   | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
+| `src/core/auth`       | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
+| `src/core/health`     | Terminus liveness and readiness checks                                                                                                                                |
+| `src/core/tenants`    | the `tenants` table and `POST /signup`                                                                                                                                |
+| `src/core/users`      | the `users` table, listing, changing roles and removing users, and `UserPolicy`, the rules for who may manage whom                                                    |
+| `src/core/invites`    | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
+| `src/core/audit`      | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
+| `src/core/tenancy`    | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
+| `src/modules/catalog` | categories                                                                                                                                                            |
+| `src/migrations`      | TypeORM migrations, shared by core and modules                                                                                                                        |
 
 ## Request lifecycle
 
@@ -119,8 +120,9 @@ Every list takes `?limit=` (1 to 100, default 50) and `?cursor=`, and answers:
 ```
 
 - The client sends `nextCursor` back as `cursor` to get the next page, with the same filters. It is null on the last page.
-- The cursor is the id of the last row. Ids are UUIDv7, so id order is creation order, and rows added while someone reads never repeat or push out others.
+- Most lists are in creation order, and their cursor is the id of the last row. Ids are UUIDv7, so id order is creation order, and rows added while someone reads never repeat or push out others.
 - `TenantRepository.findPage()` does the work. It reads one row more than the limit to know whether another page follows.
+- Lists sorted by name use `namePageQuerySchema` and `findPageByName()`. Their cursor holds the last name and id, encoded as one string, so clients treat every cursor as opaque. A row renamed while someone reads can move to a page they have already passed.
 - There is no total count, since counting a large table is slow.
 
 ## Rate limits
@@ -309,6 +311,8 @@ Built on `@nestjs/authorization`. A policy is a class whose methods answer "may 
 | Remove a staff                   | yes   | yes     | no    |
 | Remove a manager                 | yes   | no      | no    |
 | Read the audit log               | yes   | no      | no    |
+| See categories                   | yes   | yes     | yes   |
+| Add, change, delete categories   | yes   | yes     | no    |
 
 The rules about people are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner, and the owner can't be changed or removed.
 
@@ -379,6 +383,23 @@ flowchart LR
 - `user` is null when a background job made the change. Removed users still show by name.
 - Accepting an invite does not go through `TenantRepository`, so it calls `recordChange()` itself, with the new user as the one who did it. Signup, logins and logouts are not recorded.
 - No route or code edits or deletes entries, and they are kept forever.
+
+## Catalog
+
+`src/modules/catalog` holds what a business sells. Everyone in the business can see it; owners and managers change it (`CatalogPolicy`).
+
+### Categories
+
+| Route                           | Returns                                                                 |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| `GET /api/v1/categories`        | `{ id, name }` for every category, sorted by name, [paged](#pagination) |
+| `POST /api/v1/categories`       | the new category (201). Body: `{ name, id? }`                           |
+| `PATCH /api/v1/categories/:id`  | the renamed category. Body: `{ name }`                                  |
+| `DELETE /api/v1/categories/:id` | 204                                                                     |
+
+- Categories are one flat list, with no sub-categories.
+- A name is unique within the business, ignoring upper and lower case; a taken one is 409 `CATEGORY_NAME_TAKEN`. The column is `citext`, which also makes sorting ignore case.
+- Deleting is a soft delete, and the name can then be used again.
 
 ## Stock ledger
 

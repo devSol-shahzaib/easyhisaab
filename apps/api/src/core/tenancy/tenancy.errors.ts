@@ -9,7 +9,9 @@ export class EntityNotFoundException extends AppException {
 }
 
 export class EntityExistsException extends AppException {
-  constructor(entity: string) {
+  constructor(entity: string, cause?: unknown) {
     super('ALREADY_EXISTS', `${entity} already exists`, HttpStatus.CONFLICT);
+    // Lets a feature see which constraint failed and throw a more exact error.
+    this.cause = cause;
   }
 }

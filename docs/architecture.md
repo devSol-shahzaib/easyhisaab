@@ -48,7 +48,7 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/invites`    | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
 | `src/core/audit`      | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
 | `src/core/tenancy`    | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
-| `src/modules/catalog` | categories                                                                                                                                                            |
+| `src/modules/catalog` | categories and products                                                                                                                                               |
 | `src/migrations`      | TypeORM migrations, shared by core and modules                                                                                                                        |
 
 ## Request lifecycle
@@ -133,6 +133,7 @@ Every list takes `?limit=` (1 to 100, default 50) and `?cursor=`, and answers:
 | ------------------------------------------ | ----------------- |
 | `POST /auth/login`, `POST /invites/accept` | 10                |
 | `POST /signup`                             | 5                 |
+| `GET /products`                            | 120               |
 | Health checks                              | no limit          |
 | Every other route                          | 20                |
 
@@ -311,8 +312,9 @@ Built on `@nestjs/authorization`. A policy is a class whose methods answer "may 
 | Remove a staff                   | yes   | yes     | no    |
 | Remove a manager                 | yes   | no      | no    |
 | Read the audit log               | yes   | no      | no    |
-| See categories                   | yes   | yes     | yes   |
-| Add, change, delete categories   | yes   | yes     | no    |
+| See categories and products      | yes   | yes     | yes   |
+| See cost prices                  | yes   | yes     | no    |
+| Add, change, delete either       | yes   | yes     | no    |
 
 The rules about people are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner, and the owner can't be changed or removed.
 
@@ -399,7 +401,31 @@ flowchart LR
 
 - Categories are one flat list, with no sub-categories.
 - A name is unique within the business, ignoring upper and lower case; a taken one is 409 `CATEGORY_NAME_TAKEN`. The column is `citext`, which also makes sorting ignore case.
-- Deleting is a soft delete, and the name can then be used again.
+- Deleting is a soft delete, and the name can then be used again. A category that still has products is 409 `CATEGORY_IN_USE`.
+
+### Products
+
+| Route                         | Returns                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `GET /api/v1/products`        | products sorted by name, [paged](#pagination)                                                |
+| `GET /api/v1/products/:id`    | one product                                                                                  |
+| `POST /api/v1/products`       | the new product (201)                                                                        |
+| `PATCH /api/v1/products/:id`  | the changed product. Only the fields sent are changed; `null` clears the barcode or category |
+| `DELETE /api/v1/products/:id` | 204. A soft delete that frees the SKU and barcode                                            |
+
+| Field                    | Rule                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `name`                   | required                                                                                       |
+| `sku`                    | required, unique in the business ignoring case, else 409 `SKU_TAKEN`                           |
+| `barcode`                | optional, unique in the business when set, else 409 `BARCODE_TAKEN`                            |
+| `unit`                   | `piece`, `box`, `pack`, `kg`, `g`, `litre`, `ml` or `metre`                                    |
+| `costPrice`, `salePrice` | whole numbers in paisa. Staff never get `costPrice`, since it shows the profit                 |
+| `reorderLevel`           | 0 by default, up to 3 decimals. A fraction of a piece, box or pack is 400 `QUANTITY_NOT_WHOLE` |
+| `categoryId`             | optional. One that doesn't exist in the business is 400 `CATEGORY_NOT_FOUND`                   |
+
+- `?search=` finds part of the name or SKU, `?barcode=` an exact barcode, `?categoryId=` one category. They can be combined.
+- Prices and quantities are plain JSON numbers. Postgres sends `bigint` and `numeric` as strings, and `numberTransformer` turns them back.
+- There is no stock field: stock comes from the [stock ledger](#stock-ledger).
 
 ## Stock ledger
 

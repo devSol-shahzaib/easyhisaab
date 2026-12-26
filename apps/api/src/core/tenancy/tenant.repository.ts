@@ -1,8 +1,11 @@
 import {
+  And,
   type DeepPartial,
   type EntityManager,
+  Equal,
   type FindManyOptions,
   type FindOneOptions,
+  type FindOperator,
   type FindOptionsOrder,
   type FindOptionsWhere,
   IsNull,
@@ -27,6 +30,10 @@ import {
 import type { TenantScopedEntity } from './tenant-scoped.entity.js';
 
 type Where<T> = FindOptionsWhere<T> | FindOptionsWhere<T>[] | undefined;
+type NameWhere<T> = Omit<FindOptionsWhere<T>, 'name' | 'id'> & {
+  name?: FindOperator<string>;
+};
+type NameCursor = NonNullable<NamePageQuery['cursor']>;
 type Patch<T> = Omit<QueryDeepPartialEntity<T>, 'id' | 'tenantId'>;
 
 /**
@@ -76,15 +83,19 @@ export class TenantRepository<T extends TenantScopedEntity> {
   async findPageByName(
     this: TenantRepository<T & { name: string }>,
     { cursor, limit }: NamePageQuery,
-    // The cursor puts its own condition on name and id, so `where` can't use them.
-    where: FindOptionsWhere<T> & { name?: never; id?: never } = {},
+    // A list means "or". The cursor puts its own condition on id, so `where` can't use it.
+    where: NameWhere<T> | NameWhere<T>[] = {} as NameWhere<T>,
   ): Promise<Page<T>> {
+    const after = ({ name, ...rest }: NameWhere<T>, last: NameCursor) => {
+      const both = (op: FindOperator<string>) => (name ? And(name, op) : op);
+      return [
+        { ...rest, name: both(MoreThan(last.name)) },
+        { ...rest, name: both(Equal(last.name)), id: MoreThan(last.id) },
+      ];
+    };
     const rows = await this.find({
       where: (cursor
-        ? [
-            { ...where, name: MoreThan(cursor.name) },
-            { ...where, name: cursor.name, id: MoreThan(cursor.id) },
-          ]
+        ? [where].flat().flatMap((w) => after(w as NameWhere<T>, cursor))
         : where) as FindOptionsWhere<T & { name: string }>,
       order: { name: 'ASC', id: 'ASC' } as FindOptionsOrder<
         T & { name: string }

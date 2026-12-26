@@ -62,7 +62,7 @@ export class CategoriesController {
     return categorySchema.parse(await this.categories.update(id, body));
   }
 
-  /** Deletes a category. Its name can then be used again. */
+  /** Deletes a category that has no products. Its name can then be used again. */
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()

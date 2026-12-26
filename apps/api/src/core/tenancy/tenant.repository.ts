@@ -8,6 +8,7 @@ import {
   type FindOperator,
   type FindOptionsOrder,
   type FindOptionsWhere,
+  In,
   IsNull,
   LessThan,
   MoreThan,
@@ -34,6 +35,11 @@ type NameWhere<T> = Omit<FindOptionsWhere<T>, 'name' | 'id'> & {
   name?: FindOperator<string>;
 };
 type NameCursor = NonNullable<NamePageQuery['cursor']>;
+
+// Not pessimistic_write: audit entries point at users, so two users
+// changing each other at the same time would deadlock.
+const ROW_LOCK = { mode: 'for_no_key_update' } as const;
+
 type Patch<T> = Omit<QueryDeepPartialEntity<T>, 'id' | 'tenantId'>;
 
 /**
@@ -113,6 +119,59 @@ export class TenantRepository<T extends TenantScopedEntity> {
     return this.repo.count({ ...options, where: this.scoped(options.where) });
   }
 
+  /** Adds up `column` for each value of `by`. A value without rows is missing from the map. */
+  async sumBy(
+    by: keyof T & string,
+    column: keyof T & string,
+    where: FindOptionsWhere<T>,
+  ): Promise<Map<string, number>> {
+    const rows = await this.repo
+      .createQueryBuilder('t')
+      .select(`t.${by}`, 'key')
+      .addSelect(`SUM(t.${column})`, 'sum')
+      .where(this.scoped(where) as FindOptionsWhere<T>)
+      .groupBy(`t.${by}`)
+      .getRawMany<{ key: string; sum: string }>();
+    return new Map(rows.map(({ key, sum }) => [key, Number(sum)]));
+  }
+
+  /**
+   * Runs several steps in one transaction: all are saved or none. Wrap every
+   * repository used inside with `within`, or its queries run outside of it.
+   */
+  async transaction<R>(
+    work: (
+      within: <E extends TenantScopedEntity>(
+        repository: TenantRepository<E>,
+      ) => TenantRepository<E>,
+    ) => Promise<R>,
+  ): Promise<R> {
+    return this.repo.manager.transaction((em) =>
+      work((repository) => new TenantRepository(repository.in(em))),
+    );
+  }
+
+  /** Reads these rows and holds them until the transaction ends. Missing ones are left out. */
+  async findAndLock(ids: string[]): Promise<T[]> {
+    return this.find({
+      where: { id: In(ids) } as FindOptionsWhere<T>,
+      // Always in the same order, so two requests for the same rows can't wait for each other.
+      order: { id: 'ASC' } as FindOptionsOrder<T>,
+      lock: ROW_LOCK,
+    });
+  }
+
+  /**
+   * Inserts rows without audit log entries. Only for a table that is a history
+   * itself and whose rows never change, such as stock movements.
+   */
+  async append(rows: DeepPartial<T>[]): Promise<void> {
+    const tenantId = RequestContext.tenantId;
+    await this.repo.insert(
+      rows.map((row) => ({ ...row, tenantId })) as QueryDeepPartialEntity<T>[],
+    );
+  }
+
   /** Inserts a row for the current tenant. A tenantId in `data` is ignored. */
   async insert(data: DeepPartial<T>): Promise<T> {
     const entity = this.repo.create({
@@ -169,9 +228,7 @@ export class TenantRepository<T extends TenantScopedEntity> {
   private async lock(em: EntityManager, id: string): Promise<T> {
     const row = await this.in(em).findOne({
       where: this.ownRow(id),
-      // Not pessimistic_write: audit entries point at users, so two users
-      // changing each other at the same time would deadlock.
-      lock: { mode: 'for_no_key_update' },
+      lock: ROW_LOCK,
     });
     if (!row) throw new EntityNotFoundException(this.repo.metadata.name);
     return row;

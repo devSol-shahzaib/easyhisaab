@@ -50,6 +50,7 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/idempotency`  | the `idempotency_keys` table and `@IdempotentCreate()`                                                                                                                |
 | `src/core/tenancy`      | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
 | `src/modules/catalog`   | categories and products                                                                                                                                               |
+| `src/modules/stock`     | stock movements                                                                                                                                                       |
 | `src/modules/suppliers` | suppliers                                                                                                                                                             |
 | `src/migrations`        | TypeORM migrations, shared by core and modules                                                                                                                        |
 
@@ -135,7 +136,7 @@ Every list takes `?limit=` (1 to 100, default 50) and `?cursor=`, and answers:
 | ------------------------------------------ | ----------------- |
 | `POST /auth/login`, `POST /invites/accept` | 10                |
 | `POST /signup`                             | 5                 |
-| `GET /products`                            | 120               |
+| `GET /products`, `POST /stock-movements`   | 120               |
 | Health checks                              | no limit          |
 | Every other route                          | 20                |
 
@@ -157,7 +158,7 @@ flowchart LR
   Seen -- "yes, still running" --> Wait["409, try again in a second"]
 ```
 
-- `POST /categories`, `POST /products` and `POST /suppliers` accept it. It is optional: without it, they work as usual.
+- `POST /categories`, `POST /products`, `POST /suppliers` and `POST /stock-movements` accept it. It is optional: without it, they work as usual.
 - The client makes a new key, such as a UUID, for each thing it creates, and sends the same one when it retries. Keys last 24 hours and belong to one user.
 - A repeated answer has the header `Idempotent-Replayed: true`. Nothing runs again, so there is no second audit log entry.
 - Only successes are kept. After an error the same key can be used again, with a corrected body too.
@@ -203,7 +204,9 @@ flowchart LR
   | `update(id, patch)`        | `WHERE id AND tenant_id AND deleted_at IS NULL`; `id` and `tenantId` are stripped; else `404 NOT_FOUND` |
   | `softDelete(id)`           | same where; else `404 NOT_FOUND`                                                                        |
 
-  Every write also adds an [audit log](#audit-log) entry in the same transaction.
+  Every write also adds an [audit log](#audit-log) entry in the same transaction. The exception is `append(rows)`, for a table that is a history itself, such as stock movements.
+
+  `transaction()` runs several steps together, `findAndLock(ids)` holds rows until it ends, and `sumBy()` adds up a column. All of them stay within the tenant.
 
   `findPage` reads one page of a list the same way as `find`, see [Pagination](#pagination).
 
@@ -343,6 +346,9 @@ Built on `@nestjs/authorization`. A policy is a class whose methods answer "may 
 | See categories and products      | yes   | yes     | yes   |
 | See cost prices                  | yes   | yes     | no    |
 | Add, change, delete either       | yes   | yes     | no    |
+| Record sales, customer returns   | yes   | yes     | yes   |
+| Record other stock movements     | yes   | yes     | no    |
+| See the stock history            | yes   | yes     | no    |
 | See and manage suppliers         | yes   | yes     | no    |
 
 The rules about people are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner, and the owner can't be changed or removed.
@@ -474,4 +480,33 @@ flowchart LR
 
 ## Stock ledger
 
-Stock level is the sum of stock movements, never a stored number that gets overwritten. Details land with chunk 10.
+`src/modules/stock` records every change to the stock as a movement. The stock of a product is the sum of its movements, never a stored number that gets overwritten.
+
+| Route                          | Returns                                                                                                    |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `POST /api/v1/stock-movements` | the new movements (201). Body: `{ type, supplierId?, note?, lines }`                                       |
+| `GET /api/v1/stock-movements`  | the history, newest first, [paged](#pagination). `?productId=`, `?supplierId=` and `?type=` narrow it down |
+
+| Type              | Stock      | Also takes                                                  | Who               |
+| ----------------- | ---------- | ----------------------------------------------------------- | ----------------- |
+| `purchase`        | up         | `unitPrice` on each line, what one unit cost; `supplierId?` | owner and manager |
+| `sale`            | down       |                                                             | everyone          |
+| `customer_return` | up         |                                                             | everyone          |
+| `supplier_return` | down       | `supplierId?`                                               | owner and manager |
+| `adjustment`      | either way | `note`, required. A `quantity` below zero takes stock out   | owner and manager |
+
+```mermaid
+flowchart LR
+  Lock["lock the products"] --> Sum["add up their stock"]
+  Sum -- enough --> Add["insert the movements"]
+  Sum -- short --> No["409 STOCK_INSUFFICIENT, nothing saved"]
+```
+
+- One request has 1 to 100 lines, `{ productId, quantity }`, each for a different product. All are saved or none, and they share a `batchId`.
+- Stock never goes below zero. The products stay locked until the movements are saved, so two sales of the last item can't both succeed. They are always locked in id order, so two requests can't wait for each other.
+- `STOCK_INSUFFICIENT` lists every product that is short in `details`, with what is available.
+- A sale is saved with the product's sale price at that moment, so later price changes don't rewrite history. A purchase doesn't change the product's cost price.
+- A field that doesn't belong to the type, such as a price on a sale, is refused instead of ignored.
+- Movements are never edited or deleted. A mistake is fixed with an adjustment.
+- They get no [audit log](#audit-log) entry, since each one already says who, what and when.
+- Only owners and managers see the history (`StockPolicy`), because it shows costs and suppliers. Deleted products, suppliers and users still show by name.

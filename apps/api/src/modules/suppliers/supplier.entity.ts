@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, Index, Unique } from 'typeorm';
 import { TenantScopedEntity } from '../../core/tenancy/tenant-scoped.entity.js';
 
 export const SUPPLIER_NAME_UNIQUE = 'suppliers_name_unique';
@@ -9,6 +9,8 @@ export const SUPPLIER_NAME_UNIQUE = 'suppliers_name_unique';
   unique: true,
   where: 'deleted_at IS NULL',
 })
+// Lets stock movements point at a supplier of their own tenant only.
+@Unique(['tenantId', 'id'])
 export class Supplier extends TenantScopedEntity {
   // citext ignores case, both for the unique index and when sorting.
   @Column('citext')

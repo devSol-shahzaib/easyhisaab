@@ -77,8 +77,9 @@ export class StockService {
         throw new WholeQuantityException();
       await this.checkStock(movements, lines, products);
 
-      await movements.append(
-        lines.map((line) => ({
+      // One at a time: they share the transaction's single connection.
+      for (const line of lines)
+        await movements.insert({
           ...line,
           batchId,
           type: input.type,
@@ -91,8 +92,7 @@ export class StockService {
           supplierId,
           note: input.note,
           userId: user.id,
-        })),
-      );
+        });
     });
     return this.movements.find({
       ...withNames,

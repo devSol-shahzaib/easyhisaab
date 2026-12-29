@@ -313,7 +313,37 @@ describe('stock movements (e2e)', () => {
     ]);
   });
 
-  it('records a retried sale once, and adds no audit log entry', async () => {
+  it('adds an audit log entry for every line, and none when nothing is saved', async () => {
+    const [cola, tea] = [await product('Cola'), await product('Tea')];
+    const lines = [cola, tea].map((productId) => ({ productId, quantity: 5 }));
+    const bought = await record({
+      type: 'purchase',
+      lines: lines.map((l) => ({ ...l, unitPrice: 90 })),
+    }).expect(201);
+    await record({
+      type: 'sale',
+      lines: [lines[0], { ...lines[1], quantity: 6 }],
+    }).expect(409);
+
+    const log = await send('get', '/audit-logs?entity=StockMovement');
+    const [first, second] = bought.body.data as Movement[];
+    expect(log.body.data).toMatchObject(
+      [second, first].map((m) => ({
+        action: 'created',
+        entityId: m.id,
+        user: { name: 'Owner' },
+        changes: {
+          type: { from: null, to: 'purchase' },
+          productId: { from: null, to: m.product.id },
+          quantity: { from: null, to: 5 },
+          unitPrice: { from: null, to: 90 },
+        },
+      })),
+    );
+    expect(log.body.data).toHaveLength(2);
+  });
+
+  it('records a retried sale once', async () => {
     const productId = await product('Cola');
     await buy(productId, 5).expect(201);
     const retry = () =>
@@ -322,6 +352,6 @@ describe('stock movements (e2e)', () => {
     expect((await retry()).body).toEqual(first.body);
     expect(await stock(productId)).toBe(4);
     const log = await send('get', '/audit-logs?entity=StockMovement');
-    expect(log.body.data).toEqual([]);
+    expect(log.body.data).toHaveLength(2);
   });
 });

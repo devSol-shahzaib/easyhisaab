@@ -204,7 +204,7 @@ flowchart LR
   | `update(id, patch)`        | `WHERE id AND tenant_id AND deleted_at IS NULL`; `id` and `tenantId` are stripped; else `404 NOT_FOUND` |
   | `softDelete(id)`           | same where; else `404 NOT_FOUND`                                                                        |
 
-  Every write also adds an [audit log](#audit-log) entry in the same transaction. The exception is `append(rows)`, for a table that is a history itself, such as stock movements.
+  Every write also adds an [audit log](#audit-log) entry in the same transaction.
 
   `transaction()` runs several steps together, `findAndLock(ids)` holds rows until it ends, and `sumBy()` adds up a column. All of them stay within the tenant.
 
@@ -508,5 +508,5 @@ flowchart LR
 - A sale is saved with the product's sale price at that moment, so later price changes don't rewrite history. A purchase doesn't change the product's cost price.
 - A field that doesn't belong to the type, such as a price on a sale, is refused instead of ignored.
 - Movements are never edited or deleted. A mistake is fixed with an adjustment.
-- They get no [audit log](#audit-log) entry, since each one already says who, what and when.
+- Each movement also gets an [audit log](#audit-log) entry, saved in the same transaction.
 - Only owners and managers see the history (`StockPolicy`), because it shows costs and suppliers. Deleted products, suppliers and users still show by name.

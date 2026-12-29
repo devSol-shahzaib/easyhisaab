@@ -161,17 +161,6 @@ export class TenantRepository<T extends TenantScopedEntity> {
     });
   }
 
-  /**
-   * Inserts rows without audit log entries. Only for a table that is a history
-   * itself and whose rows never change, such as stock movements.
-   */
-  async append(rows: DeepPartial<T>[]): Promise<void> {
-    const tenantId = RequestContext.tenantId;
-    await this.repo.insert(
-      rows.map((row) => ({ ...row, tenantId })) as QueryDeepPartialEntity<T>[],
-    );
-  }
-
   /** Inserts a row for the current tenant. A tenantId in `data` is ignored. */
   async insert(data: DeepPartial<T>): Promise<T> {
     const entity = this.repo.create({

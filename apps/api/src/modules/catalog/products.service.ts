@@ -12,10 +12,10 @@ import {
 } from './catalog.errors.js';
 import { Category } from './category.entity.js';
 import {
+  fitsUnit,
   Product,
   PRODUCT_BARCODE_UNIQUE,
   PRODUCT_SKU_UNIQUE,
-  wholeUnits,
 } from './product.entity.js';
 import type {
   CreateProductInput,
@@ -69,8 +69,7 @@ export class ProductsService {
     { categoryId }: UpdateProductInput,
     result: Pick<Product, 'unit' | 'reorderLevel'>,
   ) {
-    const whole = (wholeUnits as readonly string[]).includes(result.unit);
-    if (whole && !Number.isInteger(result.reorderLevel))
+    if (!fitsUnit(result.reorderLevel, result.unit))
       throw new WholeQuantityException();
     // The foreign key would accept a soft-deleted category.
     if (

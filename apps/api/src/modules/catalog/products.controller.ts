@@ -41,7 +41,7 @@ export class ProductsController {
     private readonly policy: CatalogPolicy,
   ) {}
 
-  /** Products sorted by name. `search`, `barcode` and `categoryId` narrow the list down. */
+  /** Products sorted by name, with how much is in stock. `search`, `barcode` and `categoryId` narrow the list down. */
   @Can.Anyone()
   // Searching while typing and scanning at a till take more than the default, and a shop shares one IP address.
   @Throttle({ default: { limit: 120 } })
@@ -75,7 +75,7 @@ export class ProductsController {
     return productSchema.parse(await this.products.create(body));
   }
 
-  /** Changes the fields that are sent. Send null to clear the barcode or the category. */
+  /** Changes the fields that are sent. Send null to clear the barcode or the category. The unit can't change once the product has stock movements. */
   @Patch(':id')
   @ApiData(productSchema)
   async update(
@@ -85,7 +85,7 @@ export class ProductsController {
     return productSchema.parse(await this.products.update(id, body));
   }
 
-  /** Deletes a product. Its SKU and barcode can then be used again. */
+  /** Deletes a product that has no stock left. Its SKU and barcode can then be used again. */
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()

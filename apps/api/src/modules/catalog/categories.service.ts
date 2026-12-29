@@ -36,10 +36,14 @@ export class CategoriesService {
   }
 
   async remove(id: string) {
-    // shortcut: a product added at this very moment can keep the deleted category, lock the category when that matters.
-    if (await this.products.count({ where: { categoryId: id } }))
-      throw new CategoryInUseException();
-    await this.categories.softDelete(id);
+    await this.categories.transaction(async (within) => {
+      const categories = within(this.categories);
+      // Saving a product holds its category too, so none can be added between the check and the delete.
+      await categories.findAndLock([id]);
+      if (await within(this.products).count({ where: { categoryId: id } }))
+        throw new CategoryInUseException();
+      await categories.softDelete(id);
+    });
   }
 }
 

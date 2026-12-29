@@ -52,6 +52,27 @@ export class BarcodeTakenException extends AppException {
   }
 }
 
+export class ProductHasStockException extends AppException {
+  constructor() {
+    super(
+      'PRODUCT_HAS_STOCK',
+      'This product still has stock. Bring it to zero first',
+      HttpStatus.CONFLICT,
+    );
+  }
+}
+
+/** The quantities in the stock history would mean something else in another unit. */
+export class ProductUnitLockedException extends AppException {
+  constructor() {
+    super(
+      'PRODUCT_UNIT_LOCKED',
+      'The unit can’t change once the product has stock movements',
+      HttpStatus.CONFLICT,
+    );
+  }
+}
+
 /** Half a kilo exists, half a piece does not. */
 export class WholeQuantityException extends AppException {
   constructor() {

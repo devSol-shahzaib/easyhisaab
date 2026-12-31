@@ -436,7 +436,7 @@ flowchart LR
 
 - Categories are one flat list, with no sub-categories.
 - A name is unique within the business, ignoring upper and lower case; a taken one is 409 `CATEGORY_NAME_TAKEN`. The column is `citext`, which also makes sorting ignore case.
-- Deleting is a soft delete, and the name can then be used again. A category that still has products is 409 `CATEGORY_IN_USE`.
+- Deleting is a soft delete, and the name can then be used again. A category that still has products is 409 `CATEGORY_IN_USE`. Saving a product holds its category for that moment, so the two can't slip past each other.
 
 ### Products
 
@@ -446,7 +446,7 @@ flowchart LR
 | `GET /api/v1/products/:id`    | one product                                                                                  |
 | `POST /api/v1/products`       | the new product (201)                                                                        |
 | `PATCH /api/v1/products/:id`  | the changed product. Only the fields sent are changed; `null` clears the barcode or category |
-| `DELETE /api/v1/products/:id` | 204. A soft delete that frees the SKU and barcode                                            |
+| `DELETE /api/v1/products/:id` | 204. A soft delete that frees the SKU and barcode. Only without stock                        |
 
 | Field                    | Rule                                                                                           |
 | ------------------------ | ---------------------------------------------------------------------------------------------- |
@@ -460,7 +460,9 @@ flowchart LR
 
 - `?search=` finds part of the name or SKU, `?barcode=` an exact barcode, `?categoryId=` one category. They can be combined.
 - Prices and quantities are plain JSON numbers. Postgres sends `bigint` and `numeric` as strings, and `numberTransformer` turns them back.
-- There is no stock field: stock comes from the [stock ledger](#stock-ledger).
+- `stock` is how much there is now, in the product's unit, and staff see it too. It is read only: it is added up from the [stock ledger](#stock-ledger) on every read.
+- A product with stock can't be deleted, 409 `PRODUCT_HAS_STOCK`. At zero it can, and its history stays.
+- The unit can't change once the product has movements, 409 `PRODUCT_UNIT_LOCKED`, since the quantities in the history would mean something else.
 
 ## Suppliers
 

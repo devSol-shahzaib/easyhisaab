@@ -1,7 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { DataSource } from 'typeorm';
-import { createTestApp, resetDatabase } from './app.js';
+import { createTestApp, resetDatabase, whileHeld } from './app.js';
 
 const password = 'correct horse battery';
 
@@ -182,26 +181,11 @@ describe('stock movements (e2e)', () => {
   it('sells the last item once when several tills try at the same moment', async () => {
     const productId = await product('Cola');
     await buy(productId, 1).expect(201);
-    // Hold the product until every sale waits for it, so they really do run into each other.
-    const db = app.get(DataSource);
-    const sales = await db.transaction(async (holder) => {
-      await holder.query('SELECT FROM products WHERE id = $1 FOR UPDATE', [
-        productId,
-      ]);
-      const all = Promise.all(
-        Array.from({ length: 8 }, () => sell(productId, 1, staff)),
-      );
-      await vi.waitFor(async () => {
-        const [row] = await db.query<{ waiting: number }[]>(
-          `SELECT count(*)::int AS waiting FROM pg_stat_activity
-           WHERE datname = current_database() AND wait_event_type = 'Lock'`,
-        );
-        expect(row.waiting).toBe(8);
-      }, 4000);
-      // In an object, so that the transaction ends without waiting for the sales.
-      return { all };
-    });
-    const results = await sales.all;
+    const results = await whileHeld(
+      app,
+      { table: 'products', id: productId },
+      () => Array.from({ length: 8 }, () => sell(productId, 1, staff)),
+    );
     const statuses = results.map((r) => r.status).sort();
     expect(statuses).toEqual([201, ...Array<number>(7).fill(409)]);
     expect(await stock(productId)).toBe(0);
@@ -234,6 +218,68 @@ describe('stock movements (e2e)', () => {
     await send('get', '/stock-movements', staff).expect(403);
     await send('get', '/stock-movements', 'no-token').expect(401);
     await sell(productId, 1, 'no-token').expect(401);
+  });
+
+  it('shows the stock on products, to staff too', async () => {
+    const [cola, rice] = [await product('Cola'), await product('Rice', 'kg')];
+    await product('Tea');
+    await buy(cola, 5).expect(201);
+    await sell(cola, 2).expect(201);
+    await buy(rice, 0.1).expect(201);
+    await buy(rice, 0.2).expect(201);
+
+    const res = await send('get', '/products', staff).expect(200);
+    expect(res.body.data).toMatchObject([
+      { name: 'Cola', stock: 3 },
+      { name: 'Rice', stock: 0.3 },
+      { name: 'Tea', stock: 0 },
+    ]);
+    const one = await send('get', `/products/${cola}`, staff).expect(200);
+    expect(one.body.data.stock).toBe(3);
+    const changed = await send('patch', `/products/${cola}`)
+      .send({ name: 'Cola 1L' })
+      .expect(200);
+    expect(changed.body.data.stock).toBe(3);
+  });
+
+  it('keeps a product until its stock is zero, and its history after that', async () => {
+    const productId = await product('Cola');
+    await buy(productId, 5).expect(201);
+    const res = await send('delete', `/products/${productId}`).expect(409);
+    expect(res.body.error.code).toBe('PRODUCT_HAS_STOCK');
+
+    await sell(productId, 5).expect(201);
+    await send('delete', `/products/${productId}`).expect(204);
+    expect((await history({ productId })).data).toMatchObject([
+      { quantity: -5, product: { name: 'Cola' } },
+      { quantity: 5, product: { name: 'Cola' } },
+    ]);
+  });
+
+  it('never deletes a product that gets stock at the same moment', async () => {
+    const productId = await product('Cola');
+    const [bought, deleted] = await whileHeld(
+      app,
+      { table: 'products', id: productId },
+      () => [buy(productId, 5), send('delete', `/products/${productId}`)],
+    );
+    expect([
+      [201, 409],
+      [400, 204],
+    ]).toContainEqual([bought.status, deleted.status]);
+  });
+
+  it('keeps the unit once a product has movements', async () => {
+    const productId = await product('Cola');
+    const change = (body: object) =>
+      send('patch', `/products/${productId}`).send(body);
+    await change({ unit: 'box' }).expect(200);
+    await buy(productId, 5).expect(201);
+    await sell(productId, 5).expect(201);
+    const res = await change({ unit: 'kg' }).expect(409);
+    expect(res.body.error.code).toBe('PRODUCT_UNIT_LOCKED');
+    // A form that sends every field back still works.
+    await change({ unit: 'box', salePrice: 200 }).expect(200);
   });
 
   it('refuses a body that does not fit its type', async () => {

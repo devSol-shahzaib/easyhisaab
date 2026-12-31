@@ -42,6 +42,7 @@ export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 export const productSchema = fields.extend({
   id: z.uuid(),
   costPrice: priceSchema.optional().describe('Left out for staff'),
+  stock: z.number().describe('How much there is now, in `unit`'),
 });
 /** What staff get: the cost price shows the profit on each product. */
 export const staffProductSchema = productSchema.omit({ costPrice: true });

@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { createTestApp, resetDatabase } from './app.js';
+import { createTestApp, resetDatabase, whileHeld } from './app.js';
 
 const password = 'correct horse battery';
 const rice = {
@@ -85,7 +85,12 @@ describe('products (e2e)', () => {
     for (const as of [owner, manager]) {
       const created = await create({ ...rice, categoryId }, as).expect(201);
       const { id } = created.body.data;
-      const product = { ...rice, categoryId, id: expect.any(String) };
+      const product = {
+        ...rice,
+        categoryId,
+        id: expect.any(String),
+        stock: 0,
+      };
       expect(created.body.data).toEqual(product);
       const read = await send('get', `/products/${id}`, as).expect(200);
       expect(read.body.data).toEqual(product);
@@ -117,7 +122,12 @@ describe('products (e2e)', () => {
 
   it('shows staff everything but the cost price, and lets them change nothing', async () => {
     const { id } = await add();
-    const visible: Record<string, unknown> = { ...rice, id, categoryId: null };
+    const visible: Record<string, unknown> = {
+      ...rice,
+      id,
+      categoryId: null,
+      stock: 0,
+    };
     delete visible.costPrice;
     expect((await list({}, staff)).data).toEqual([visible]);
     const res = await send('get', `/products/${id}`, staff).expect(200);
@@ -179,6 +189,25 @@ describe('products (e2e)', () => {
     expect(res.body.error.code).toBe('CATEGORY_IN_USE');
     await send('delete', `/products/${id}`).expect(204);
     await send('delete', `/categories/${categoryId}`).expect(204);
+  });
+
+  it('never leaves a product in a category deleted at the same moment', async () => {
+    const categoryId = await category('Food');
+    const { id } = await add({ sku: 'B', barcode: null });
+    const [created, moved, deleted] = await whileHeld(
+      app,
+      { table: 'categories', id: categoryId },
+      () => [
+        create({ ...rice, categoryId }),
+        patch(id, { categoryId }),
+        send('delete', `/categories/${categoryId}`),
+      ],
+    );
+    // Whoever comes first wins, but never both.
+    expect([
+      [201, 200, 409],
+      [400, 400, 204],
+    ]).toContainEqual([created.status, moved.status, deleted.status]);
   });
 
   it('searches part of the name or SKU, taking wildcards literally', async () => {

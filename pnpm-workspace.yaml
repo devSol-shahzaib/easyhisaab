@@ -10,3 +10,4 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
   '@scarf/scarf': false
+  msgpackr-extract: false

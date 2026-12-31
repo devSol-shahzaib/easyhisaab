@@ -10,10 +10,12 @@ import { DatabaseModule } from './core/database/database.module.js';
 import { HealthModule } from './core/health/health.module.js';
 import { IdempotencyModule } from './core/idempotency/idempotency.module.js';
 import { InvitesModule } from './core/invites/invites.module.js';
+import { JobsModule } from './core/jobs/jobs.module.js';
 import { loggerConfig } from './core/logging/logger.config.js';
 import { RequestContextModule } from './core/tenancy/request-context.js';
 import { TenantsModule } from './core/tenants/tenants.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
+import { LowStockModule } from './modules/low-stock/low-stock.module.js';
 import { StockModule } from './modules/stock/stock.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
 
@@ -36,6 +38,7 @@ import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
     }),
     RequestContextModule,
     DatabaseModule,
+    JobsModule,
     // Before auth, so its interceptor is the outermost one, as the package asks for.
     IdempotencyModule,
     AuthModule,
@@ -46,6 +49,7 @@ import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
     CatalogModule,
     SuppliersModule,
     StockModule,
+    LowStockModule,
   ],
   // Runs before the authentication guard, so requests without a valid token count too.
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

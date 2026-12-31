@@ -4,6 +4,8 @@ import { defineConfig } from 'vitest/config';
 // CI sets DATABASE_URL to its own service container.
 process.env.DATABASE_URL ??=
   'postgres://easyhisaab:easyhisaab@localhost:5433/easyhisaab_test';
+// Redis database 1, so the jobs of `pnpm dev` in database 0 are left alone.
+process.env.REDIS_URL ??= 'redis://localhost:6379/1';
 process.env.JWT_SECRET ??= 'e2e-tests-only-secret-0123456789abcdef';
 
 export default defineConfig({

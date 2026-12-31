@@ -7,6 +7,7 @@ import type { TenantRepository } from '../../core/tenancy/tenant.repository.js';
 import type { User } from '../../core/users/user.entity.js';
 import { WholeQuantityException } from '../catalog/catalog.errors.js';
 import { fitsUnit, Product } from '../catalog/product.entity.js';
+import { LowStockQueue } from '../low-stock/low-stock.queue.js';
 import { Supplier } from '../suppliers/supplier.entity.js';
 import { StockMovement } from './stock-movement.entity.js';
 import {
@@ -33,6 +34,7 @@ export class StockService {
     @InjectTenantRepository(Supplier)
     private readonly suppliers: TenantRepository<Supplier>,
     private readonly authorization: AuthorizationService,
+    private readonly lowStock: LowStockQueue,
   ) {}
 
   list({ cursor, limit, ...filters }: MovementQuery) {
@@ -94,6 +96,7 @@ export class StockService {
           userId: user.id,
         });
     });
+    this.lowStock.check(lines.map((l) => l.productId));
     return this.movements.find({
       ...withNames,
       where: { batchId },

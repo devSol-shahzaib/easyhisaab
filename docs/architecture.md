@@ -33,28 +33,29 @@ apps/api/src
 
 Core never imports from `modules/`. This keeps the core easy to lift into another product. A lint rule in `apps/api/eslint.config.mjs` enforces it.
 
-| Path                    | What it does                                                                                                                                                          |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/main.ts`           | creates the app, switches to the pino logger, listens on `PORT`                                                                                                       |
-| `src/app.setup.ts`      | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
-| `src/core/config`       | Zod env schema, validated at startup                                                                                                                                  |
-| `src/core/logging`      | pino request logging and request ids                                                                                                                                  |
-| `src/core/http`         | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`, paging (`Page`, `@ApiPage()`)                                   |
-| `src/core/database`     | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
-| `src/core/auth`         | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
-| `src/core/health`       | Terminus liveness and readiness checks                                                                                                                                |
-| `src/core/tenants`      | the `tenants` table and `POST /signup`                                                                                                                                |
-| `src/core/users`        | the `users` table, listing, changing roles and removing users, and `UserPolicy`, the rules for who may manage whom                                                    |
-| `src/core/invites`      | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
-| `src/core/audit`        | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
-| `src/core/idempotency`  | the `idempotency_keys` table and `@IdempotentCreate()`                                                                                                                |
-| `src/core/jobs`         | the connection to Redis for background jobs                                                                                                                           |
-| `src/core/tenancy`      | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
-| `src/modules/catalog`   | categories and products                                                                                                                                               |
-| `src/modules/stock`     | stock movements                                                                                                                                                       |
-| `src/modules/low-stock` | low-stock alerts and the job that opens and closes them                                                                                                               |
-| `src/modules/suppliers` | suppliers                                                                                                                                                             |
-| `src/migrations`        | TypeORM migrations, shared by core and modules                                                                                                                        |
+| Path                        | What it does                                                                                                                                                          |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`               | creates the app, switches to the pino logger, listens on `PORT`                                                                                                       |
+| `src/app.setup.ts`          | `configureApp()`: helmet, `/api` prefix, URI versioning, global pipe, interceptor and filter, Swagger. Shared by `main.ts` and the e2e tests so they run the same app |
+| `src/core/config`           | Zod env schema, validated at startup                                                                                                                                  |
+| `src/core/logging`          | pino request logging and request ids                                                                                                                                  |
+| `src/core/http`             | `AppException`, the exceptions filter, the `{ data }` interceptor, the validation pipe, `@ApiData()`, paging (`Page`, `@ApiPage()`)                                   |
+| `src/core/database`         | TypeORM connection, shared DataSource options, `AppEntity`, snake_case naming, the CLI data source                                                                    |
+| `src/core/auth`             | login, refresh, logout, `GET /auth/me`, the refresh token tables, and `JwtAuth`, which turns an access token into the current user and tenant                         |
+| `src/core/health`           | Terminus liveness and readiness checks                                                                                                                                |
+| `src/core/tenants`          | the `tenants` table and `POST /signup`                                                                                                                                |
+| `src/core/users`            | the `users` table, listing, changing roles and removing users, and `UserPolicy`, the rules for who may manage whom                                                    |
+| `src/core/invites`          | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
+| `src/core/audit`            | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
+| `src/core/idempotency`      | the `idempotency_keys` table and `@IdempotentCreate()`                                                                                                                |
+| `src/core/jobs`             | the connection to Redis for background jobs                                                                                                                           |
+| `src/core/tenancy`          | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
+| `src/modules/catalog`       | categories and products                                                                                                                                               |
+| `src/modules/stock`         | stock movements                                                                                                                                                       |
+| `src/modules/low-stock`     | low-stock alerts and the job that opens and closes them                                                                                                               |
+| `src/modules/daily-summary` | the daily summaries and the job that saves them                                                                                                                       |
+| `src/modules/suppliers`     | suppliers                                                                                                                                                             |
+| `src/migrations`            | TypeORM migrations, shared by core and modules                                                                                                                        |
 
 ## Request lifecycle
 
@@ -191,7 +192,8 @@ flowchart LR
 - A job that fails is tried 5 times, waiting longer each time. Every failure is logged, and after the last one the job is kept in Redis to look into.
 - A request adds its job after its change is saved, and never waits for Redis. When Redis is down the request still works, the error is logged, and a nightly job makes up for what was lost. `/health/ready` does not check Redis for the same reason.
 - A job can run twice, so running it again must change nothing.
-- A nightly job adds one job for each business, so a failure in one does not touch the others.
+- A scheduled job adds one job for each business, so a failure in one does not touch the others.
+- A scheduled run that comes due while the api is off is skipped, not run later.
 
 ## Health
 
@@ -231,7 +233,9 @@ flowchart LR
 
   `findPage` reads one page of a list the same way as `find`, see [Pagination](#pagination).
 
-  There is no `save()`: TypeORM's `save()` finds rows by id alone, so it could overwrite another tenant's row. There is no query builder yet either, since a later `.where()` would silently drop the tenant condition; it gets decided when reports need it (chunk 12).
+  `createQuery(alias)` starts a query builder for totals that `find` can't express. It reads from a subquery that holds only the tenant's rows, so a later `.where()` can't drop the tenant filter. To join a second table, give it its own `createQuery()`.
+
+  There is no `save()`: TypeORM's `save()` finds rows by id alone, so it could overwrite another tenant's row.
 
 - **Modules** register entities with `TenancyModule.forFeature([Entity])` and inject `@InjectTenantRepository(Entity)`. A lint rule stops `src/modules/**` from importing `@nestjs/typeorm` or `Repository`, `DataSource` and `EntityManager` from `typeorm`.
 - **Core** reads `users` with a plain repository on purpose: signup and login run before a tenant is known.
@@ -372,6 +376,7 @@ Built on `@nestjs/authorization`. A policy is a class whose methods answer "may 
 | See the stock history            | yes   | yes     | no    |
 | See and manage suppliers         | yes   | yes     | no    |
 | See low-stock alerts             | yes   | yes     | no    |
+| See daily summaries              | yes   | yes     | no    |
 
 The rules about people are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner, and the owner can't be changed or removed.
 
@@ -547,3 +552,26 @@ flowchart LR
 - A [job](#background-jobs) checks a product after its stock or reorder level changes or it is deleted, usually within a second. Every product is checked again at 03:00 in Pakistan.
 - The check locks the products like a sale does, so it never decides on an old stock.
 - Alerts are in the [audit log](#audit-log) without a user, since a job writes them. No emails are sent yet.
+
+## Daily summaries
+
+`src/modules/daily-summary` saves one row for each business and day, just after the day is over.
+
+`GET /api/v1/daily-summaries` lists them, newest first and [paged](#pagination), to owners and managers.
+
+| Field              | Meaning                                                                           |
+| ------------------ | --------------------------------------------------------------------------------- |
+| `day`              | such as `2026-12-31`                                                              |
+| `salesCount`       | sales recorded; one with several products counts once                             |
+| `salesValue`       | what they sold for, in paisa                                                      |
+| `purchasesValue`   | what the purchases cost, in paisa                                                 |
+| `stockValue`       | all stock at the end of the day, at cost price, in paisa                          |
+| `lowStockProducts` | products at or below their reorder level at the end of the day, sold out included |
+
+- A day runs from midnight to midnight in Pakistan, for every business.
+- Returns are not taken off `salesValue` or `purchasesValue`, since a return is recorded without a price.
+- Quantities are not added up, because pieces and kilos have no common total.
+- The [job](#background-jobs) runs at 00:05 and again every hour. The later runs only add what is missing, for example after the api was off at midnight. When it is off for a whole day, the day before stays missing.
+- A late job still uses the stock as it was at midnight, but the cost prices and reorder levels of that moment.
+- A saved day is never changed, and a unique index allows one row for each day.
+- Days before this feature, or before the business signed up, are not filled in.

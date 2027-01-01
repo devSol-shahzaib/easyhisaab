@@ -24,7 +24,7 @@ How work is planned, written, tested and shipped in this repo.
 - Use the first-party `@nestjs/*` package when one exists (authentication, authorization, idempotency, throttler, terminus, bullmq, config). Write our own only when it does not fit.
 - Each app owns its Zod schemas, so each app can be deployed on its own. In the api a schema lives next to the controller that uses it, and the same schema validates the request and generates the Swagger docs. The web app may repeat a rule (for example password length) for its forms; the api stays the real check.
 - Core code lives in `apps/api/src/core`, feature modules in `apps/api/src/modules`. Core never imports from modules; a lint rule fails the build if it does.
-- Slow or repeated work goes into a BullMQ job, nightly work into a BullMQ job scheduler, so it runs once however many copies of the api there are. A job sets its tenant with `RequestContext.run({ tenantId }, fn)` and is safe to run twice.
+- Slow or repeated work goes into a BullMQ job, scheduled work into a BullMQ job scheduler, so it runs once however many copies of the api there are. A run that comes due while the api is off is skipped, so a schedule must be able to catch up. A job sets its tenant with `RequestContext.run({ tenantId }, fn)` and is safe to run twice.
 - Comments explain why, not what. Keep them short and written for the next developer.
 
 ## Database
@@ -37,7 +37,7 @@ How work is planned, written, tested and shipped in this repo.
 - `TenantRepository` writes the audit log. Core code that changes a tenant's row without it calls `recordChange()` in the same transaction.
 - Columns that hold secrets, such as hashes, are marked `select: false`. That keeps them out of normal reads and out of the audit log.
 - A link between two tenant-scoped tables uses a composite foreign key, `(tenant_id, category_id)` → `categories (tenant_id, id)`, so a row can never point at another tenant's data.
-- Raw SQL in a module must filter on `tenant_id`; reviewers check it until row-level security is added.
+- Totals and joins that `find` can't express start from `TenantRepository.createQuery()`, which keeps the tenant filter. Any other raw SQL in a module must filter on `tenant_id`; reviewers check it until row-level security is added.
 - Money is an integer in the smallest unit (paisa) stored as `bigint`. Each tenant has one currency, PKR by default.
 - Quantities are `numeric(14,3)`. The product's unit decides whether fractions are allowed.
 

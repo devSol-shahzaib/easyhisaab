@@ -8,6 +8,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { configureApp } from '../src/app.setup.js';
 import { AppModule } from '../src/app.module.js';
+import { DAILY_SUMMARY_QUEUE } from '../src/modules/daily-summary/daily-summary.processor.js';
 import { LOW_STOCK_QUEUE } from '../src/modules/low-stock/low-stock.queue.js';
 
 // Every test request comes from one IP address, so with real counts a file would soon run into the limits.
@@ -46,12 +47,14 @@ export async function createTestApp(
 
 /** Waits until the background jobs started so far have finished. */
 export async function jobsDone(app: NestExpressApplication) {
-  const queue = app.get<Queue>(getQueueToken(LOW_STOCK_QUEUE));
-  await vi.waitFor(
-    async () =>
-      expect(await queue.getJobCountByTypes('waiting', 'active')).toBe(0),
-    { timeout: 5000, interval: 10 },
-  );
+  for (const name of [LOW_STOCK_QUEUE, DAILY_SUMMARY_QUEUE]) {
+    const queue = app.get<Queue>(getQueueToken(name));
+    await vi.waitFor(
+      async () =>
+        expect(await queue.getJobCountByTypes('waiting', 'active')).toBe(0),
+      { timeout: 5000, interval: 10 },
+    );
+  }
 }
 
 /** Empties every entity table so each test file starts clean. The migrations table is left alone. */

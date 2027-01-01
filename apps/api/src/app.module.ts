@@ -15,6 +15,7 @@ import { loggerConfig } from './core/logging/logger.config.js';
 import { RequestContextModule } from './core/tenancy/request-context.js';
 import { TenantsModule } from './core/tenants/tenants.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
+import { DailySummaryModule } from './modules/daily-summary/daily-summary.module.js';
 import { LowStockModule } from './modules/low-stock/low-stock.module.js';
 import { StockModule } from './modules/stock/stock.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
@@ -50,6 +51,7 @@ import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
     SuppliersModule,
     StockModule,
     LowStockModule,
+    DailySummaryModule,
   ],
   // Runs before the authentication guard, so requests without a valid token count too.
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

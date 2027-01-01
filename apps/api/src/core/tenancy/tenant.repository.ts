@@ -12,7 +12,9 @@ import {
   IsNull,
   LessThan,
   MoreThan,
+  type ObjectLiteral,
   type Repository,
+  type SelectQueryBuilder,
 } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity.js';
 import { recordChange } from '../audit/record-change.js';
@@ -133,6 +135,25 @@ export class TenantRepository<T extends TenantScopedEntity> {
       .groupBy(`t.${by}`)
       .getRawMany<{ key: string; sum: string }>();
     return new Map(rows.map(({ key, sum }) => [key, Number(sum)]));
+  }
+
+  /**
+   * For totals that find() can't express. It reads from a subquery that holds only the
+   * tenant's rows that are not deleted, so no later where() can drop that filter.
+   * Columns go by their database names, such as `m.unit_price`. Select them one by
+   * one, since hidden columns are there too. Join another table through its own createQuery().
+   */
+  createQuery(alias: string): SelectQueryBuilder<ObjectLiteral> {
+    return this.repo.manager.createQueryBuilder().from(
+      (rows) =>
+        rows
+          .select('t.*')
+          .from(this.repo.target, 't')
+          .where('t.tenant_id = :tenantId', {
+            tenantId: RequestContext.tenantId,
+          }),
+      alias,
+    );
   }
 
   /**

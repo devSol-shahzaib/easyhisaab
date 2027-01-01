@@ -37,6 +37,17 @@ class UsersTestController {
     return this.users.find({ order: { email: 'ASC' } });
   }
 
+  // The mistake to guard against: a where() that would let every row through.
+  @Get('query')
+  query() {
+    return this.users
+      .createQuery('u')
+      .select('u.id', 'id')
+      .where('TRUE')
+      .orWhere('TRUE')
+      .getRawMany<{ id: string }>();
+  }
+
   // The mistake to guard against: a public route that touches tenant data.
   @Public()
   @Get('public')
@@ -136,6 +147,15 @@ describe('tenant isolation (e2e)', () => {
   it('lists only the current tenant’s rows', async () => {
     const res = await as(a).get('/api/v1/test/users').expect(200);
     expect(res.body.data.map((u: User) => u.id)).toEqual([a.userId]);
+  });
+
+  it('keeps createQuery() to the tenant’s own rows that are not deleted', async () => {
+    const staff = await as(a)
+      .post('/api/v1/test/users', { email: 'staff@a.com', name: 'Staff' })
+      .expect(201);
+    await as(a).delete(`/api/v1/test/users/${staff.body.data.id}`).expect(200);
+    const res = await as(a).get('/api/v1/test/users/query').expect(200);
+    expect(res.body.data).toEqual([{ id: a.userId }]);
   });
 
   it('hides another tenant’s row by id', async () => {

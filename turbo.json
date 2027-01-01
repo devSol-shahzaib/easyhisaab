@@ -10,7 +10,7 @@
     "test": {},
     "test:e2e": {
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL"]
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL"]
     },
     "dev": {
       "cache": false,

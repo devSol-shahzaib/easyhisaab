@@ -6,6 +6,7 @@ import { Page } from '../../core/http/pagination.js';
 import { EntityNotFoundException } from '../../core/tenancy/tenancy.errors.js';
 import { InjectTenantRepository } from '../../core/tenancy/tenancy.module.js';
 import type { TenantRepository } from '../../core/tenancy/tenant.repository.js';
+import { LowStockQueue } from '../low-stock/low-stock.queue.js';
 import { StockMovement } from '../stock/stock-movement.entity.js';
 import {
   BarcodeTakenException,
@@ -37,6 +38,7 @@ export class ProductsService {
     private readonly categories: TenantRepository<Category>,
     @InjectTenantRepository(StockMovement)
     private readonly movements: TenantRepository<StockMovement>,
+    private readonly lowStock: LowStockQueue,
   ) {}
 
   async list({ cursor, limit, search, ...filters }: ProductQuery) {
@@ -85,6 +87,7 @@ export class ProductsService {
         return products.update(id, input);
       })
       .catch(codeTaken);
+    if (input.reorderLevel !== undefined) this.lowStock.check([id]);
     return (await this.withStock([product]))[0];
   }
 
@@ -100,6 +103,7 @@ export class ProductsService {
       if (stock.get(id)) throw new ProductHasStockException();
       await products.softDelete(id);
     });
+    this.lowStock.check([id]);
   }
 
   /** Recording a movement holds the product too, so its stock can't change until the transaction ends. */

@@ -21,9 +21,10 @@ How work is planned, written, tested and shipped in this repo.
 - Node 24, pnpm workspaces, Turborepo. Run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm test:e2e` from the root.
 - TypeScript is pinned to `~6.0` in the pnpm catalog because typescript-eslint does not support newer versions yet. Upgrade both together.
 - The api is ESM: relative imports end in `.js`, use `import.meta.dirname` instead of `__dirname`, mocks are `vi.fn()`.
-- Use the first-party `@nestjs/*` package when one exists (authentication, authorization, idempotency, throttler, terminus, schedule, bullmq, config). Write our own only when it does not fit.
+- Use the first-party `@nestjs/*` package when one exists (authentication, authorization, idempotency, throttler, terminus, bullmq, config). Write our own only when it does not fit.
 - Each app owns its Zod schemas, so each app can be deployed on its own. In the api a schema lives next to the controller that uses it, and the same schema validates the request and generates the Swagger docs. The web app may repeat a rule (for example password length) for its forms; the api stays the real check.
 - Core code lives in `apps/api/src/core`, feature modules in `apps/api/src/modules`. Core never imports from modules; a lint rule fails the build if it does.
+- Slow or repeated work goes into a BullMQ job, nightly work into a BullMQ job scheduler, so it runs once however many copies of the api there are. A job sets its tenant with `RequestContext.run({ tenantId }, fn)` and is safe to run twice.
 - Comments explain why, not what. Keep them short and written for the next developer.
 
 ## Database
@@ -71,8 +72,8 @@ pnpm migration:revert                                   # undo the last one
 ## Testing
 
 - Unit tests (Vitest) for any real logic: stock math, token rotation, tenant scoping.
-- One e2e file (Vitest + supertest) per endpoint group, run against a real Postgres: Docker Compose locally, a service container in CI. Each covers the main success path, auth and role failures, and tenant isolation (tenant A cannot see tenant B's data).
-- e2e files run one at a time and each starts by emptying the tables with `resetDatabase(app)` from `test/app.ts`. Rate limits are off in `createTestApp()` unless a test asks for them.
+- One e2e file (Vitest + supertest) per endpoint group, run against a real Postgres and Redis: Docker Compose locally, service containers in CI. Each covers the main success path, auth and role failures, and tenant isolation (tenant A cannot see tenant B's data).
+- e2e files run one at a time and each starts by emptying the tables with `resetDatabase(app)` from `test/app.ts`. Rate limits are off in `createTestApp()` unless a test asks for them. Jobs really run; wait for them with `jobsDone(app)`.
 - The backend counts as complete when every chunk passes these tests locally. Deployment comes after the frontend.
 
 ## Logging and config

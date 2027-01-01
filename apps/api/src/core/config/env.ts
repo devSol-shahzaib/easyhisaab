@@ -5,6 +5,8 @@ export const envSchema = z.object({
     .enum(['development', 'test', 'production'])
     .default('development'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  // Holds the job queues.
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   // Signs access tokens. HS256 needs at least 32 bytes.
   JWT_SECRET: z.string().min(32),
   PORT: z.coerce.number().int().positive().default(3000),

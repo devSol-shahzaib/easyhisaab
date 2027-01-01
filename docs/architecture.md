@@ -48,9 +48,11 @@ Core never imports from `modules/`. This keeps the core easy to lift into anothe
 | `src/core/invites`      | the `invites` table; sending, listing, cancelling and accepting invites                                                                                               |
 | `src/core/audit`        | the `audit_logs` table, `recordChange()` and `GET /audit-logs`                                                                                                        |
 | `src/core/idempotency`  | the `idempotency_keys` table and `@IdempotentCreate()`                                                                                                                |
+| `src/core/jobs`         | the connection to Redis for background jobs                                                                                                                           |
 | `src/core/tenancy`      | `RequestContext`, `TenantScopedEntity`, `TenantRepository` and `TenancyModule.forFeature()`                                                                           |
 | `src/modules/catalog`   | categories and products                                                                                                                                               |
 | `src/modules/stock`     | stock movements                                                                                                                                                       |
+| `src/modules/low-stock` | low-stock alerts and the job that opens and closes them                                                                                                               |
 | `src/modules/suppliers` | suppliers                                                                                                                                                             |
 | `src/migrations`        | TypeORM migrations, shared by core and modules                                                                                                                        |
 
@@ -96,6 +98,7 @@ flowchart LR
 | `TRUST_PROXY`  | `0`           | how many proxies sit in front of the api, see [Rate limits](#rate-limits)                            |
 | `JWT_SECRET`   | (required)    | signs access tokens, at least 32 characters. Changing it signs everyone out                          |
 | `DATABASE_URL` | (required)    | `postgres://` or `postgresql://` URL. e2e tests point it at `easyhisaab_test`                        |
+| `REDIS_URL`    | (required)    | `redis://` or `rediss://` URL, holds the job queues. e2e tests use Redis database 1                  |
 
 ## API docs
 
@@ -171,6 +174,24 @@ flowchart LR
 | 409 `IDEMPOTENCY_KEY_IN_USE`  | the first request is still running; `Retry-After` says when to retry  |
 | 422 `IDEMPOTENCY_KEY_REUSED`  | the key was already used for a different request                      |
 | 400 `IDEMPOTENCY_KEY_INVALID` | the key is longer than 255 characters or has characters outside ASCII |
+
+## Background jobs
+
+Work that nobody has to wait for runs in jobs. Built on `@nestjs/bullmq`, which keeps the queues in Redis.
+
+```mermaid
+flowchart LR
+  Request["a request saves its change"] --> Queue["queue in Redis"]
+  Clock["schedule, also in Redis"] --> Queue
+  Queue --> Worker["worker, inside the api"]
+  Worker -- "RequestContext.run({ tenantId })" --> Service
+```
+
+- The worker runs in the same process as the api. With several copies of the api, each job still runs once.
+- A job that fails is tried 5 times, waiting longer each time. Every failure is logged, and after the last one the job is kept in Redis to look into.
+- A request adds its job after its change is saved, and never waits for Redis. When Redis is down the request still works, the error is logged, and a nightly job makes up for what was lost. `/health/ready` does not check Redis for the same reason.
+- A job can run twice, so running it again must change nothing.
+- A nightly job adds one job for each business, so a failure in one does not touch the others.
 
 ## Health
 
@@ -350,6 +371,7 @@ Built on `@nestjs/authorization`. A policy is a class whose methods answer "may 
 | Record other stock movements     | yes   | yes     | no    |
 | See the stock history            | yes   | yes     | no    |
 | See and manage suppliers         | yes   | yes     | no    |
+| See low-stock alerts             | yes   | yes     | no    |
 
 The rules about people are in `UserPolicy` (`src/core/users/user.policy.ts`). Each business has exactly one owner, the account that signed up; nobody can be invited as an owner, and the owner can't be changed or removed.
 
@@ -512,3 +534,16 @@ flowchart LR
 - Movements are never edited or deleted. A mistake is fixed with an adjustment.
 - Each movement also gets an [audit log](#audit-log) entry, saved in the same transaction.
 - Only owners and managers see the history (`StockPolicy`), because it shows costs and suppliers. Deleted products, suppliers and users still show by name.
+
+## Low-stock alerts
+
+`src/modules/low-stock` warns when a product runs low. An alert opens when the stock is at or below the product's `reorderLevel`, and closes by itself when it is above it again or the product is deleted.
+
+`GET /api/v1/low-stock-alerts` lists the open alerts, newest first and [paged](#pagination), to owners and managers. `?status=closed` lists past ones.
+
+- A product has at most one open alert. Running low again later opens a new one.
+- `stock` and `reorderLevel` are the values when the alert opened. The stock now is on the product.
+- With the default reorder level of 0, the alert means the product is sold out. A product that never had stock gets none.
+- A [job](#background-jobs) checks a product after its stock or reorder level changes or it is deleted, usually within a second. Every product is checked again at 03:00 in Pakistan.
+- The check locks the products like a sale does, so it never decides on an old stock.
+- Alerts are in the [audit log](#audit-log) without a user, since a job writes them. No emails are sent yet.
